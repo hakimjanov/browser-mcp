@@ -1,0 +1,28 @@
+services:
+  browser:
+    build: .
+    image: browser-mcp:local
+    container_name: browser-mcp
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    # Both ports are published on the host's loopback only. The reverse proxy
+    # is the single way in and enforces the gates (see deploy/).
+    ports:
+      - "127.0.0.1:${MCP_PORT:-8931}:8931"
+      - "127.0.0.1:${VIEW_PORT:-6080}:6080"
+    volumes:
+      # Chrome profile (logins, cookies) and files the browser saves.
+      - ./data:/data
+    # Chrome needs a real /dev/shm; the default 64 MB makes tabs crash.
+    shm_size: "1gb"
+    # Hard ceilings so a runaway page cannot starve the rest of the server.
+    mem_limit: ${MEM_LIMIT:-2g}
+    cpus: ${CPU_LIMIT:-2}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      # Docker's default profile plus user namespaces, so Chrome's sandbox stays on.
+      - seccomp=./docker/seccomp-chrome.json

@@ -1,0 +1,72 @@
+# What deploy/install-route.py adds to an nginx site. Shown for reference; the
+# script generates the three secrets and inserts this for you.
+#
+#   <MCP_SECRET>   openssl rand -hex 16   path of the MCP endpoint
+#   <VIEW_SECRET>  openssl rand -hex 16   path of the live view
+#   <TOKEN>        openssl rand -hex 32   value the connector sends in X-API-Key
+#
+# Connector URL:  https://my-mcp.example.com/<MCP_SECRET>/mcp
+# Live view:      https://my-mcp.example.com/<VIEW_SECRET>/vnc.html?path=<VIEW_SECRET>/websockify&autoconnect=1&resize=scale
+
+# --- http level (top of the site file) ---------------------------------------
+
+# Gate 2: only Claude's servers may reach the MCP endpoint.
+# https://platform.claude.com/docs/en/api/ip-addresses
+geo $browser_mcp_allowed_source {
+    default 0;
+    160.79.104.0/21 1;
+    153.61.208.0/20 1;
+    127.0.0.1 1;          # tests from the server itself
+}
+
+# Gate 3: the connector must send the token.
+map "$http_x_api_key|$http_authorization" $browser_mcp_token_ok {
+    default 0;
+    "~^<TOKEN>\|" 1;              # X-API-Key: <TOKEN>
+    "~\|Bearer <TOKEN>$" 1;       # Authorization: Bearer <TOKEN>
+}
+
+# --- inside the server block, before the catch-all location ------------------
+
+server {
+    server_name my-mcp.example.com;
+    listen 443 ssl;
+    # ssl_certificate ...; ssl_certificate_key ...;
+
+    # Gate 1 is the secret path. A request that fails any gate gets the same
+    # 404 as every other path on this host.
+    location /<MCP_SECRET>/ {
+        if ($browser_mcp_allowed_source = 0) { return 404; }
+        if ($browser_mcp_token_ok = 0) { return 404; }
+
+        proxy_pass http://127.0.0.1:8931/;
+        proxy_set_header Host $host;
+        proxy_set_header X-API-Key "";
+        proxy_set_header Authorization "";
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+    }
+
+    # Live view: secret path, then noVNC asks for VIEW_PASSWORD.
+    location /<VIEW_SECRET>/ {
+        proxy_pass http://127.0.0.1:6080/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_buffering off;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+    }
+
+    location / {
+        return 404;
+    }
+}
