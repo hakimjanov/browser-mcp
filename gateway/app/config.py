@@ -19,6 +19,13 @@ class Config:
     # revealing" promise.
     HIDDEN_TOOLS = _csv("GATEWAY_HIDDEN_TOOLS") or {"browser_run_code_unsafe", "browser_evaluate"}
 
+    # Pages the client may not open or operate. The password manager's extension
+    # shows its approval prompts (passkeys, unlock) on chrome-extension:// pages;
+    # keeping clients out of them leaves every such approval to the owner, who
+    # answers it in the live view.
+    OWNER_ONLY_PREFIXES = tuple(_csv("GATEWAY_OWNER_ONLY_PREFIXES")) or (
+        "chrome-extension://", "chrome://", "devtools://", "file://", "view-source:")
+
     # Bitwarden CLI.
     BW_BIN = os.getenv("VAULT_BW_BIN", "bw")
     BW_DATA_DIR = os.getenv("BITWARDENCLI_APPDATA_DIR", "/vault/cli")

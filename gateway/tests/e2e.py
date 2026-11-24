@@ -105,6 +105,16 @@ def main():
     text, err = tool("vault_fill_login")
     check("refuses on a plain http page", err and "https" in text, text[:120])
 
+    # owner-only pages: the password manager's prompts live on chrome-extension:// pages
+    text, err = tool("browser_navigate", {"url": "chrome://version"})
+    check("cannot open a browser-internal page", err and "owner" in text, text[:120])
+    text, err = tool("browser_navigate", {"url": "chrome-extension://abcdefghijklmnop/popup/index.html"})
+    check("cannot open a password-manager page", err and "owner" in text, text[:120])
+    text, err = tool("browser_tabs", {"action": "new", "url": "chrome-extension://abcdefghijklmnop/popup/index.html"})
+    check("cannot open one in a new tab either", err and "owner" in text, text[:120])
+    text, err = tool("browser_tabs", {"action": "select", "index": 0})
+    check("switching to an ordinary tab still works", not err, text[:120])
+
     text, err = tool("vault_find_logins", {"query": "test"})
     check("vault_find_logins lists names without passwords",
           not err and "Test Site" in text and PASSWORD not in text and WORK_PASSWORD not in text, text[:200])

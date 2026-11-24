@@ -30,6 +30,7 @@ Only the gateway can reach the browser's MCP port, and the vault lives only in t
 - **`vault_status`** says whether the vault is unlocked and when it last synced.
 - **Secret scrubbing.** A page snapshot shows form field contents, including a password that was just filled. Every secret the vault hands to the browser is replaced with a placeholder in all later tool results.
 - **Hidden tools.** `browser_run_code_unsafe` and `browser_evaluate` are not offered to clients, because they can read form values back out of a page. Change this with `GATEWAY_HIDDEN_TOOLS`.
+- **Owner-only pages.** Clients cannot open, switch to or operate `chrome-extension://` and `chrome://` pages. The password manager's extension shows its passkey and unlock prompts there, so those approvals stay with the owner, who answers them in the live view.
 
 Rules the fill tool enforces:
 
@@ -125,7 +126,7 @@ Typical uses:
 scripts/e2e-test.sh
 ```
 
-Starts a throwaway copy of the stack with a stand-in vault and local test pages, runs 26 checks against a real browser (filling, multi-step sign-in, choosing between logins, refusals, scrubbing, hidden tools, the token) and removes the copy again. The real deployment is not touched.
+Starts a throwaway copy of the stack with a stand-in vault and local test pages, runs 30 checks against a real browser (filling, multi-step sign-in, choosing between logins, refusals, scrubbing, hidden tools, owner-only pages, the token) and removes the copy again. The real deployment is not touched.
 
 `scripts/smoke-test.py` loads one page through any MCP endpoint and takes a screenshot.
 
@@ -155,6 +156,7 @@ python3 scripts/make-seccomp.py default.json docker/seccomp-chrome.json
 - **One browser, one session:** the gateway holds a single long-lived session to the browser. Playwright MCP drops a session's tabs when the session ends, so a session per request would lose the page after every call. The gateway reconnects by itself if the browser container restarts.
 - **Idle shutdown:** Chrome closes after `BROWSER_IDLE_MINUTES` (default 120) without a tool call and starts again on the next one. While it is closed the live view shows an empty screen.
 - **Bot checks:** the server has a datacenter address. Some sites, Google sign-in in particular, challenge or refuse automated browsers; signing in by hand through the live view gives the best odds.
-- **Vault scope:** logins and verification codes. Passkeys need the Bitwarden browser extension and are not handled by the gateway.
+- **Vault scope:** the gateway fills logins and verification codes. Passkeys work through the Bitwarden browser extension: install it in the browser through the live view and log in to it once. When a site asks for a passkey, the extension opens its prompt and the owner approves it in the live view.
+- **Extension lock:** by default the Bitwarden extension locks when the browser restarts, which also happens after the idle shutdown. Unlock it in the live view, or change its vault timeout in the extension's settings.
 - **Client ranges change.** If your MCP client's provider publishes new outbound ranges, run `deploy/install-route.py` again with the new `--allow` list.
 - **Pinned library:** the gateway uses `fastmcp` 2.14, pinned in `gateway/uv.lock`.
