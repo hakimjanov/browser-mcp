@@ -29,6 +29,7 @@ Only the gateway can reach the browser's MCP port, and the vault lives only in t
 - **`vault_find_logins`** lists saved logins by name, username and site. No passwords.
 - **`vault_fill_card`** types a saved payment card into the payment form that is open, including forms inside a payment provider's frame. The owner approves each use first (see below). Nothing is submitted.
 - **`vault_find_notes`** and **`vault_read_note`** list secure notes by name and return the text of one.
+- **`browser_save_url`**, **`browser_list_files`** and **`browser_file_link`** get files out of the browser. A file the browser downloads, or one fetched by address with the browser's sign-ins, is saved on the server; `browser_file_link` turns it into a download link that works on any device for `GATEWAY_FILES_TTL_MINUTES` (default 60) and needs no login. Saved files are deleted after a day. `browser_save_url` only fetches public internet addresses.
 - **`vault_status`** says whether the vault is unlocked and when it last synced.
 - **Secret scrubbing.** A page snapshot shows form field contents, including a password that was just filled. Every secret the vault hands to the browser is replaced with a placeholder in all later tool results.
 - **Hidden tools.** `browser_run_code_unsafe` and `browser_evaluate` are not offered to clients, because they can read form values back out of a page. Change this with `GATEWAY_HIDDEN_TOOLS`.
@@ -91,7 +92,7 @@ On the server (Docker and an nginx site with TLS and a catch-all `location / { r
 cp .env.example .env
 # set GATEWAY_TOKEN (openssl rand -hex 32) and VIEW_PASSWORD (openssl rand -base64 6)
 chmod 600 .env
-mkdir -p data vault && chown 1000:1000 data vault && chmod 700 data vault
+mkdir -p data/output vault && chown -R 1000:1000 data vault && chmod 700 data vault
 docker compose up -d --build
 ```
 
@@ -103,7 +104,7 @@ python3 deploy/install-route.py /etc/nginx/sites-available/<site> <public host n
 cat /root/browser-mcp-access.txt
 ```
 
-`install-route.py` backs up the site file, restores it if `nginx -t` fails, and writes the connector URL, the header token and the live-view links to `/root/browser-mcp-access.txt` (root-only). Run it again to apply configuration changes with the same secrets, or with `--rotate` to replace every secret. Without `--allow` the source-address gate is left open.
+`install-route.py` backs up the site file, restores it if `nginx -t` fails, writes the connector URL, the header token and the live-view links to `/root/browser-mcp-access.txt` (root-only), and sets `GATEWAY_FILES_BASE_URL` in `.env` for download links (apply with `docker compose up -d gateway`). Run it again to apply configuration changes with the same secrets, or with `--rotate` to replace every secret. Without `--allow` the source-address gate is left open.
 
 `deploy/nginx-browser.conf.example` shows the resulting nginx configuration.
 
@@ -140,7 +141,7 @@ Typical uses:
 scripts/e2e-test.sh
 ```
 
-Starts a throwaway copy of the stack with a stand-in vault and local test pages, runs 55 checks against a real browser (logins, multi-step sign-in, choosing between logins, cards with approval and denial, card forms in frames, notes, refusals, scrubbing, hidden tools, owner-only pages, the token) and removes the copy again. The real deployment is not touched.
+Starts a throwaway copy of the stack with a stand-in vault and local test pages, runs 63 checks against a real browser (files and download links, logins, multi-step sign-in, choosing between logins, cards with approval and denial, card forms in frames, notes, refusals, scrubbing, hidden tools, owner-only pages, the token) and removes the copy again. The real deployment is not touched.
 
 `scripts/smoke-test.py` loads one page through any MCP endpoint and takes a screenshot.
 

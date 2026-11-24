@@ -36,6 +36,14 @@ class Config:
     APPROVAL_TYPES = _csv("VAULT_APPROVAL_TYPES") or {"card"}
     APPROVAL_MINUTES = int(os.getenv("VAULT_APPROVAL_MINUTES", "10"))
 
+    # Files: the folder the browser saves into (shared with the gateway) and the
+    # public address in front of the gateway's /files/ route.
+    FILES_DIR = os.getenv("GATEWAY_FILES_DIR", "/files")
+    FILES_BASE_URL = os.getenv("GATEWAY_FILES_BASE_URL", "").rstrip("/")
+    FILES_TTL_MINUTES = int(os.getenv("GATEWAY_FILES_TTL_MINUTES", "60"))
+    FILES_MAX_MB = int(os.getenv("GATEWAY_FILES_MAX_MB", "2000"))
+    FILES_KEEP_HOURS = int(os.getenv("GATEWAY_FILES_KEEP_HOURS", "24"))
+
     # Bitwarden CLI.
     BW_BIN = os.getenv("VAULT_BW_BIN", "bw")
     BW_DATA_DIR = os.getenv("BITWARDENCLI_APPDATA_DIR", "/vault/cli")

@@ -60,12 +60,16 @@ services:
       - VAULT_APPROVAL_TYPES=${VAULT_APPROVAL_TYPES:-}
       - VAULT_APPROVAL_MINUTES=${VAULT_APPROVAL_MINUTES:-10}
       - VAULT_SERVER=${VAULT_SERVER:-}
+      - GATEWAY_FILES_BASE_URL=${GATEWAY_FILES_BASE_URL:-}
+      - GATEWAY_FILES_TTL_MINUTES=${GATEWAY_FILES_TTL_MINUTES:-60}
     ports:
       # MCP endpoint, on the host's loopback only; the reverse proxy publishes it.
       - "127.0.0.1:${MCP_PORT:-8931}:8930"
     volumes:
       # Encrypted vault cache and its session key. Nothing else mounts this.
       - ${VAULT_DIR:-./vault}:/vault
+      # The folder the browser saves downloads into, shared for download links.
+      - ${DATA_DIR:-./data}/output:/files
     mem_limit: 512m
     security_opt:
       - no-new-privileges:true

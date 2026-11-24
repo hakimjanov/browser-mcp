@@ -9,6 +9,8 @@ It forwards the browser's own tools unchanged and adds three things:
 import logging
 import re
 
+import httpx
+
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware, MiddlewareContext
@@ -22,6 +24,7 @@ except ImportError:  # older layout
 from .approval import approval_page, approvals
 from .cards import fill_card, find_notes, read_note
 from .config import Config
+from .files import file_link, list_files, save_url, serve_file
 from .fill import FillError, VaultError, fill_login, list_logins
 from .redact import redactor
 from .upstream import session_lost, upstream
@@ -52,6 +55,13 @@ Signing in
 - If several saved logins match, the tool lists them. Call it again with `item` set to the one
   the user means, and ask the user if it is not clear.
 - Use vault_find_logins to check which accounts are saved. It returns names and usernames only.
+
+Files
+- When the user wants a file, get it saved on the server first: click the site's download link
+  (the browser saves it), or call browser_save_url with the file's address, which fetches it with
+  the browser's sign-ins. Then call browser_file_link and give the user the link it returns. The
+  link opens on any device and expires after a while.
+- browser_list_files shows what has been saved, newest first.
 
 Payment cards
 - vault_fill_card types a saved card into the payment form that is open. The owner must approve
@@ -252,7 +262,47 @@ def create_server() -> FastMCP:
         except (FillError, VaultError) as e:
             raise ToolError(str(e))
 
+    @mcp.tool
+    async def browser_save_url(url: str, filename: str | None = None) -> str:
+        """
+        Save a file from a web address on the server, using the browser's sign-ins
+        (so files behind a login work too). Then use browser_file_link to give the
+        user a download link.
+        Args:
+            url: Address of the file.
+            filename: Name to save it under. Default: the name the site gives.
+        """
+        try:
+            return await save_url(url, filename)
+        except FillError as e:
+            raise ToolError(str(e))
+        except httpx.HTTPError as e:
+            raise ToolError(f"The file could not be fetched: {type(e).__name__}.")
+
+    @mcp.tool
+    async def browser_list_files(query: str | None = None) -> str:
+        """
+        List the files the browser has saved (downloads and browser_save_url), newest first.
+        Args:
+            query: Only files whose name contains this text.
+        """
+        return list_files(query)
+
+    @mcp.tool
+    async def browser_file_link(name: str) -> str:
+        """
+        Get a download link for a saved file, to give to the user. The link works
+        in any browser on any device for a limited time and needs no login.
+        Args:
+            name: The file's name as shown by browser_list_files.
+        """
+        try:
+            return file_link(name)
+        except FillError as e:
+            raise ToolError(str(e))
+
     mcp.custom_route("/approval/{approval_id}", methods=["GET", "POST"])(approval_page)
+    mcp.custom_route("/files/{token}/{filename:path}", methods=["GET", "HEAD"])(serve_file)
 
     @mcp.tool
     async def vault_status() -> str:

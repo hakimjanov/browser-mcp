@@ -80,6 +80,19 @@ LOCATIONS = """    {begin} (locations)
         proxy_send_timeout 86400s;
     }}
 
+    # Download links for files the browser saved (gateway /files/ route). No header
+    # check: each link carries its own long random token and expires by itself.
+    location /{files_secret}/ {{
+        limit_except GET HEAD {{ deny all; }}
+        proxy_pass http://127.0.0.1:{mcp_port}/files/;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization "";
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }}
+
     # Live view of the same browser (127.0.0.1:{view_port}), for logging in and
     # solving challenges by hand. Open from any device; it asks for VIEW_PASSWORD.
     location /{view_secret}/ {{
@@ -117,8 +130,11 @@ def existing_settings(conf: str) -> dict:
     paths = re.findall(r"location /([0-9a-f]{32})/ \{", "".join(
         re.findall(re.escape(BEGIN) + r" \(locations\).*?" + re.escape(END), conf, re.S)))
     geo = re.search(r"geo \$browser_mcp_allowed_source \{(.*?)\}", conf, re.S)
-    if token and len(paths) == 2:
-        found.update(token=token.group(1), mcp_secret=paths[0], view_secret=paths[1])
+    if token and len(paths) >= 2:
+        # order in the block: MCP, then downloads (if present), then the live view
+        found.update(token=token.group(1), mcp_secret=paths[0], view_secret=paths[-1])
+        if len(paths) == 3:
+            found["files_secret"] = paths[1]
     if geo:
         found["ranges"] = [r for r in re.findall(r"^\s*(\S+) 1;", geo.group(1), re.M) if r != "127.0.0.1"]
     return found
@@ -165,9 +181,10 @@ def main() -> None:
     catch_all = re.search(r"^[ \t]*(#[^\n]*\n[ \t]*)?location / \{", conf, re.M)
     if keep:
         token, mcp_secret, view_secret = previous["token"], previous["mcp_secret"], previous["view_secret"]
+        files_secret = previous.get("files_secret") or secrets.token_hex(16)
     else:
         token = secrets.token_hex(32)
-        mcp_secret, view_secret = secrets.token_hex(16), secrets.token_hex(16)
+        mcp_secret, view_secret, files_secret = secrets.token_hex(16), secrets.token_hex(16), secrets.token_hex(16)
 
     http_block = HTTP_BLOCK.format(
         begin=BEGIN, end=END, token=token,
@@ -177,6 +194,7 @@ def main() -> None:
     locations = LOCATIONS.format(
         begin=BEGIN, end=END, mcp_port=args.mcp_port, view_port=args.view_port,
         mcp_secret=mcp_secret, view_secret=view_secret, gateway_token=gateway_token,
+        files_secret=files_secret,
     )
     conf = http_block + conf[:catch_all.start()] + locations + conf[catch_all.start():]
     with open(args.site_file, "w") as f:
@@ -190,6 +208,18 @@ def main() -> None:
     subprocess.run(["systemctl", "reload", "nginx"], check=True)
 
     base = f"https://{args.host}"
+
+    # The gateway builds download links from this address.
+    files_line = f"GATEWAY_FILES_BASE_URL={base}/{files_secret}"
+    try:
+        env_lines = open(args.env_file).read().splitlines()
+        if files_line not in env_lines:
+            env_lines = [l for l in env_lines if not l.startswith("GATEWAY_FILES_BASE_URL=")] + [files_line]
+            with open(args.env_file, "w") as f:  # rewritten in place: permissions stay as they were
+                f.write("\n".join(env_lines) + "\n")
+            print(f"download address written to {args.env_file}; apply it with: docker compose up -d gateway")
+    except OSError as e:
+        print(f"note: could not update {args.env_file} ({e}); set {files_line.split('=')[0]} there yourself")
     with open(ACCESS_FILE, "w") as f:
         f.write(
             "Browser MCP connector\n"

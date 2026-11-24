@@ -7,9 +7,12 @@ Run through scripts/e2e-test.sh, which starts a throwaway copy of the stack.
 """
 import importlib.util
 import os
+import re
 import sys
 import time
 import urllib.error
+import urllib.parse
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("smoke", os.path.join(HERE, "..", "..", "scripts", "smoke-test.py"))
@@ -31,8 +34,6 @@ def owner_answers(base, decision, key=None, host=INTERNAL_HOST):
     """
     import re
     import subprocess
-    import urllib.parse
-    import urllib.request
     log = subprocess.run(["docker", "logs", "--tail", "200", os.environ.get("GATEWAY_CONTAINER", "bmtest-gateway")],
                          capture_output=True, text=True)
     ids = re.findall(r"Approval requested: .* \(id ([A-Za-z0-9_-]+)\)", log.stdout + log.stderr)
@@ -205,6 +206,35 @@ def main():
     text, err = tool("vault_read_note", {"item": "wifi"})
     check("an ambiguous note name asks which one", err and "Wifi at work" in text and "ask reception" not in text,
           text[:200])
+
+    # files: save from an address, a download the page starts itself, links
+    text, err = tool("browser_save_url", {"url": f"{PAGES}/files/report.csv"})
+    check("browser_save_url saves a file", not err and "Saved report.csv" in text, text[:160])
+    tool("browser_navigate", {"url": f"{PAGES}/download.html"})
+    snap, _ = tool("browser_snapshot")
+    ref = re.search(r'link "Download statement" \[ref=(\w+)\]', snap)
+    text, err = tool("browser_click", {"target": ref.group(1) if ref else "text=Download statement"})
+    time.sleep(2)
+    text, err = tool("browser_list_files")
+    check("browser_list_files shows both files", "report.csv" in text and "statement.csv" in text, text[:300])
+    check("the browser's own log files are not listed", "console-" not in text and ".yml" not in text, text[:300])
+    text, err = tool("browser_file_link", {"name": "report.csv"})
+    link = re.search(r"https?://\S+", text)
+    check("browser_file_link returns a link", not err and link is not None, text[:160])
+    if link:
+        with urllib.request.urlopen(link.group(0), timeout=20) as r:
+            body = r.read().decode()
+        check("the link downloads the file", body.startswith("id,amount") and "30.00" in body, body[:80])
+        broken = re.sub(r"/files/[^/]+/", "/files/" + "A" * 43 + "/", link.group(0))
+        try:
+            urllib.request.urlopen(broken, timeout=20)
+            check("a wrong token gets nothing", False)
+        except urllib.error.HTTPError as e:
+            check("a wrong token gets nothing", e.code == 404, str(e.code))
+    for bad in ("http://browser:8931/mcp", "http://169.254.169.254/latest/meta-data", "http://127.0.0.1:8930/mcp",
+                "file:///etc/passwd", "http://localhost/"):
+        text, err = tool("browser_save_url", {"url": bad})
+        check(f"refuses to fetch {bad.split('/')[2] or bad}", err, text[:100])
 
     # owner-only pages: the password manager's prompts live on chrome-extension:// pages
     text, err = tool("browser_navigate", {"url": "chrome://version"})

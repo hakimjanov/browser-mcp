@@ -16,7 +16,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p .test-data .test-vault
+mkdir -p .test-data/output .test-vault
 docker run --rm -v "$PWD":/w busybox chown -R 1000:1000 /w/.test-data /w/.test-vault
 $COMPOSE up -d --build 2>&1 | tail -3
 docker exec -d bmtest-gateway python -m http.server 9000 --directory /app/tests/pages
