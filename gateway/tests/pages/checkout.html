@@ -1,0 +1,13 @@
+<!doctype html><title>Checkout</title>
+<h1>Pay 12.00</h1>
+<form action="done.html" method="get">
+  <label>Card number <input name="cardnumber" autocomplete="cc-number" inputmode="numeric"></label>
+  <label>Name on card <input name="ccname" autocomplete="cc-name"></label>
+  <label>Month <select name="exp-month" autocomplete="cc-exp-month">
+    <option value="">MM</option><option value="08">08</option><option value="09">09</option><option value="10">10</option></select></label>
+  <label>Year <select name="exp-year" autocomplete="cc-exp-year">
+    <option value="">YYYY</option><option value="2030">2030</option><option value="2031">2031</option></select></label>
+  <label>Security code <input name="cvc" autocomplete="cc-csc" maxlength="4"></label>
+  <label>Coupon <input name="coupon"></label>
+  <button>Pay now</button>
+</form>

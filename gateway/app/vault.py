@@ -11,7 +11,7 @@ import time
 
 from .config import Config
 
-LOGIN_TYPE = 1
+LOGIN_TYPE, NOTE_TYPE, CARD_TYPE = 1, 2, 3
 
 
 class VaultError(Exception):
@@ -77,6 +77,12 @@ class Vault:
 
     async def search_logins(self, query: str) -> list:
         return await self._logins("--search", query)
+
+    async def items_of_type(self, item_type: int, query: str | None = None) -> list:
+        await self.sync_if_stale()
+        args = ("--search", query) if query else ()
+        items = json.loads(await self._run("list", "items", *args) or "[]")
+        return [i for i in items if i.get("type") == item_type]
 
     async def totp(self, item_id: str) -> str:
         return await self._run("get", "totp", item_id)

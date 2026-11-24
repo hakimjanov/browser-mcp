@@ -23,8 +23,18 @@ class Config:
     # shows its approval prompts (passkeys, unlock) on chrome-extension:// pages;
     # keeping clients out of them leaves every such approval to the owner, who
     # answers it in the live view.
-    OWNER_ONLY_PREFIXES = tuple(_csv("GATEWAY_OWNER_ONLY_PREFIXES")) or (
+    # Address of this gateway as the browser container sees it. Approval pages
+    # are served from here and are owner-only as well.
+    INTERNAL_HOST = os.getenv("GATEWAY_INTERNAL_HOST", "gateway:8930")
+    INTERNAL_URL = f"http://{INTERNAL_HOST}"
+    OWNER_ONLY_PREFIXES = (tuple(_csv("GATEWAY_OWNER_ONLY_PREFIXES")) or (
         "chrome-extension://", "chrome://", "devtools://", "file://", "view-source:")
+    ) + (f"{INTERNAL_URL}/approval/",)
+
+    # Vault actions the owner must approve each time, in the live view.
+    # Possible values: card, note.
+    APPROVAL_TYPES = _csv("VAULT_APPROVAL_TYPES") or {"card"}
+    APPROVAL_MINUTES = int(os.getenv("VAULT_APPROVAL_MINUTES", "10"))
 
     # Bitwarden CLI.
     BW_BIN = os.getenv("VAULT_BW_BIN", "bw")

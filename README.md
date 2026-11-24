@@ -27,12 +27,26 @@ Only the gateway can reach the browser's MCP port, and the vault lives only in t
 - **Instructions** sent to the client on connect: the browser keeps its state, read pages with `browser_snapshot`, how to sign in, when to hand over to the owner.
 - **`vault_fill_login`** types the saved username, password or verification code for the site that is open straight into the page. It works across multi-page sign-ins and never returns the values.
 - **`vault_find_logins`** lists saved logins by name, username and site. No passwords.
+- **`vault_fill_card`** types a saved payment card into the payment form that is open, including forms inside a payment provider's frame. The owner approves each use first (see below). Nothing is submitted.
+- **`vault_find_notes`** and **`vault_read_note`** list secure notes by name and return the text of one.
 - **`vault_status`** says whether the vault is unlocked and when it last synced.
 - **Secret scrubbing.** A page snapshot shows form field contents, including a password that was just filled. Every secret the vault hands to the browser is replaced with a placeholder in all later tool results.
 - **Hidden tools.** `browser_run_code_unsafe` and `browser_evaluate` are not offered to clients, because they can read form values back out of a page. Change this with `GATEWAY_HIDDEN_TOOLS`.
 - **Owner-only pages.** Clients cannot open, switch to or operate `chrome-extension://` and `chrome://` pages. The password manager's extension shows its passkey and unlock prompts there, so those approvals stay with the owner, who answers them in the live view.
 
-Rules the fill tool enforces:
+### Owner approval
+
+A card is not tied to a site the way a login is, so there is nothing to match it against. Instead the owner approves each use:
+
+1. The client calls `vault_fill_card`. The gateway opens an approval page in a new browser tab and returns "the owner has to approve this first".
+2. The owner opens the live view, sees *Fill the card "Everyday card (Visa ending 1234)" on shop.example.com* and presses Approve or Deny.
+3. The tab closes, the browser returns to the shop page, and the client's next `vault_fill_card` call fills the form.
+
+An approval is for one card on one site, can be used once and expires after `VAULT_APPROVAL_MINUTES`. While a request is waiting, the browser tools are paused. Clients cannot open or operate the approval page, its address is scrubbed from tool results, and an answer is only accepted with a key that exists nowhere but inside the page.
+
+Secure notes are returned without approval by default, since their text is what the client asked for. Add `note` to `VAULT_APPROVAL_TYPES` to require approval for them too.
+
+Rules the login fill tool enforces:
 
 - A login is only filled on the site it is saved for, using Bitwarden's own URL matching, and the page address is checked again right before typing.
 - Only `https` pages.
@@ -126,7 +140,7 @@ Typical uses:
 scripts/e2e-test.sh
 ```
 
-Starts a throwaway copy of the stack with a stand-in vault and local test pages, runs 30 checks against a real browser (filling, multi-step sign-in, choosing between logins, refusals, scrubbing, hidden tools, owner-only pages, the token) and removes the copy again. The real deployment is not touched.
+Starts a throwaway copy of the stack with a stand-in vault and local test pages, runs 55 checks against a real browser (logins, multi-step sign-in, choosing between logins, cards with approval and denial, card forms in frames, notes, refusals, scrubbing, hidden tools, owner-only pages, the token) and removes the copy again. The real deployment is not touched.
 
 `scripts/smoke-test.py` loads one page through any MCP endpoint and takes a screenshot.
 
@@ -156,7 +170,7 @@ python3 scripts/make-seccomp.py default.json docker/seccomp-chrome.json
 - **One browser, one session:** the gateway holds a single long-lived session to the browser. Playwright MCP drops a session's tabs when the session ends, so a session per request would lose the page after every call. The gateway reconnects by itself if the browser container restarts.
 - **Idle shutdown:** Chrome closes after `BROWSER_IDLE_MINUTES` (default 120) without a tool call and starts again on the next one. While it is closed the live view shows an empty screen.
 - **Bot checks:** the server has a datacenter address. Some sites, Google sign-in in particular, challenge or refuse automated browsers; signing in by hand through the live view gives the best odds.
-- **Vault scope:** the gateway fills logins and verification codes. Passkeys work through the Bitwarden browser extension: install it in the browser through the live view and log in to it once. When a site asks for a passkey, the extension opens its prompt and the owner approves it in the live view.
+- **Vault scope:** the gateway fills logins, verification codes and payment cards, and reads secure notes. Identities (name and address forms) are not handled. Passkeys work through the Bitwarden browser extension: install it in the browser through the live view and log in to it once. When a site asks for a passkey, the extension opens its prompt and the owner approves it in the live view.
 - **Extension lock:** by default the Bitwarden extension locks when the browser restarts, which also happens after the idle shutdown. Unlock it in the live view, or change its vault timeout in the extension's settings.
 - **Client ranges change.** If your MCP client's provider publishes new outbound ranges, run `deploy/install-route.py` again with the new `--allow` list.
 - **Pinned library:** the gateway uses `fastmcp` 2.14, pinned in `gateway/uv.lock`.

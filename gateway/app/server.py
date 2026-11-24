@@ -19,6 +19,8 @@ try:
 except ImportError:  # older layout
     from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 
+from .approval import approval_page, approvals
+from .cards import fill_card, find_notes, read_note
 from .config import Config
 from .fill import FillError, VaultError, fill_login, list_logins
 from .redact import redactor
@@ -50,6 +52,19 @@ Signing in
 - If several saved logins match, the tool lists them. Call it again with `item` set to the one
   the user means, and ask the user if it is not clear.
 - Use vault_find_logins to check which accounts are saved. It returns names and usernames only.
+
+Payment cards
+- vault_fill_card types a saved card into the payment form that is open. The owner must approve
+  each use: the first call opens an approval request in the browser and returns straight away.
+  Tell the user to open their live view and press Approve, wait for them, then call the tool
+  again. While a request is waiting, the other browser tools are paused.
+- Filling a card never submits anything. Go over the order and the total with the user and get
+  a clear yes before pressing a pay, buy or confirm button.
+
+Secure notes
+- vault_find_notes lists the names of saved secure notes and vault_read_note returns the text of
+  one. Read a note only when the user asked for what is in it, and do not paste its content into
+  web pages unless the user tells you to.
 
 Passkeys and other approval prompts
 - Some sites sign in with a passkey. The password manager then opens its own prompt in a
@@ -98,6 +113,9 @@ class GatewayMiddleware(Middleware):
             return
         if name == "browser_navigate" and owner_only(args.get("url", "")):
             raise ToolError(OWNER_ONLY_MESSAGE)
+        if approvals.pending():
+            raise ToolError("An approval request is waiting for the owner in the browser. Ask the user to open "
+                            "their live view and answer it; the browser tools are paused until then.")
         if name == "browser_tabs":
             action = args.get("action")
             if action == "new" and owner_only(args.get("url", "")):
@@ -143,7 +161,9 @@ class GatewayMiddleware(Middleware):
             self._remember_page(result)
         for block in getattr(result, "content", None) or []:
             if getattr(block, "text", None):
-                block.text = redactor.text(block.text)
+                # approval pages are the owner's; their addresses carry the request id
+                text = re.sub(re.escape(Config.INTERNAL_URL) + r"/approval/[^\s)\]]*", "owner-approval-page", block.text)
+                block.text = redactor.text(text)
         if getattr(result, "structured_content", None):
             result.structured_content = redactor.structure(result.structured_content)
         return result
@@ -191,6 +211,48 @@ def create_server() -> FastMCP:
             return await list_logins(query)
         except VaultError as e:
             raise ToolError(str(e))
+
+    @mcp.tool
+    async def vault_fill_card(item: str | None = None) -> str:
+        """
+        Type a saved payment card into the payment form that is open. The owner
+        approves each use in their live view: the first call asks for that
+        approval and returns; call again once the user says they approved. The
+        card details are never shown, and nothing is submitted.
+        Args:
+            item: Which saved card to use when there are several (its name or last four digits).
+        """
+        try:
+            return await fill_card(item)
+        except (FillError, VaultError) as e:
+            raise ToolError(str(e))
+
+    @mcp.tool
+    async def vault_find_notes(query: str) -> str:
+        """
+        List the secure notes saved in the vault whose name matches. Names only.
+        Args:
+            query: Part of a note's name.
+        """
+        try:
+            return await find_notes(query)
+        except VaultError as e:
+            raise ToolError(str(e))
+
+    @mcp.tool
+    async def vault_read_note(item: str) -> str:
+        """
+        Return the text of one secure note from the vault. Use only when the
+        user asked for the content of that note.
+        Args:
+            item: The note's name (see vault_find_notes).
+        """
+        try:
+            return await read_note(item)
+        except (FillError, VaultError) as e:
+            raise ToolError(str(e))
+
+    mcp.custom_route("/approval/{approval_id}", methods=["GET", "POST"])(approval_page)
 
     @mcp.tool
     async def vault_status() -> str:

@@ -8,6 +8,7 @@ Run through scripts/e2e-test.sh, which starts a throwaway copy of the stack.
 import importlib.util
 import os
 import sys
+import time
 import urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -16,8 +17,41 @@ smoke = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(smoke)
 
 PASSWORD, WORK_PASSWORD, CODE = "T3st-Pa55word!x", "W0rk-Secret-9z", "424242"
+CARD_NUMBER, CARD_GROUPED, CARD_CODE = "4000123412341234", "4000 1234 1234 1234", "737"
 PAGES = "http://gateway:9000"
+INTERNAL_HOST = "gateway:8930"
 failures = []
+
+
+def owner_answers(base, decision, key=None, host=INTERNAL_HOST):
+    """Play the owner: find the newest approval request and press Approve or Deny.
+
+    The request id is only in the gateway's log and the answer key only in the
+    page itself, which is exactly what a client cannot get at.
+    """
+    import re
+    import subprocess
+    import urllib.parse
+    import urllib.request
+    log = subprocess.run(["docker", "logs", "--tail", "200", os.environ.get("GATEWAY_CONTAINER", "bmtest-gateway")],
+                         capture_output=True, text=True)
+    ids = re.findall(r"Approval requested: .* \(id ([A-Za-z0-9_-]+)\)", log.stdout + log.stderr)
+    url = f"{base}/approval/{ids[-1]}"
+
+    def fetch(data=None, extra=None):
+        req = urllib.request.Request(url, data=data, headers={"Host": host, **(extra or {})})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+    status, page = fetch()
+    if decision is None:
+        return status, page
+    found = re.search(r'name="key" value="([^"]+)"', page)
+    form = urllib.parse.urlencode({"key": key or (found.group(1) if found else ""), "decision": decision}).encode()
+    return fetch(form, {"Origin": f"http://{INTERNAL_HOST}", "Content-Type": "application/x-www-form-urlencoded"})
 
 
 def check(name, ok, detail=""):
@@ -104,6 +138,73 @@ def main():
     tool("browser_navigate", {"url": "http://bmtest-gateway:9000/login.html"})
     text, err = tool("vault_fill_login")
     check("refuses on a plain http page", err and "https" in text, text[:120])
+
+    # payment card: needs the owner's approval, each time
+    base = url.rsplit("/mcp", 1)[0]
+    tool("browser_navigate", {"url": f"{PAGES}/checkout.html"})
+    text, err = tool("vault_fill_card")
+    check("a card is not filled before the owner approves", not err and "approve" in text.lower()
+          and "Filled" not in text, text[:160])
+    check("the request does not reveal the card", CARD_NUMBER not in text and CARD_CODE not in text)
+    snap, err = tool("browser_snapshot")
+    check("browser tools are paused while the request waits", err and "approval" in snap.lower(), snap[:120])
+    tabs, err = tool("browser_tabs", {"action": "list"})
+    check("the approval page cannot be found through the tab list", "/approval/" not in tabs, tabs[:160])
+    text, err = tool("vault_fill_card")
+    check("asking again while waiting does not fill either", not err and "waiting" in text.lower(), text[:120])
+    status, _ = owner_answers(base, None, host="127.0.0.1:18931")
+    check("the approval page is not served under another host name", status == 404, str(status))
+    status, _ = owner_answers(base, "approve", key="wrong-key")
+    check("an answer without the page's key is ignored", status == 404, str(status))
+    text, err = tool("vault_fill_card")
+    check("still not filled after a forged answer", "Filled" not in text, text[:120])
+    status, page = owner_answers(base, "approve")
+    check("the owner can approve", status == 200 and "Approved" in page, f"{status} {page[:80]}")
+    time.sleep(3)
+    text, err = tool("vault_fill_card")
+    check("the approved card is filled", not err and "card number" in text and "security code" in text
+          and "expiry month" in text and "name on card" in text, text[:200])
+    check("the reply names the card by its last digits only", "1234" in text and CARD_NUMBER not in text)
+    snap, _ = tool("browser_snapshot")
+    check("the browser is back on the checkout page", "Pay 12.00" in snap, snap[:200])
+    check("the snapshot hides the card number", CARD_NUMBER not in snap and CARD_GROUPED not in snap, snap[:300])
+    check("the snapshot hides the security code", CARD_CODE not in snap, snap[-500:])
+    check("number and code are hidden, the name is shown", "Test Owner" in snap
+          and snap.count("<hidden by vault>") == 2, snap[-500:])
+    check("month and year were chosen in the dropdowns", "09" in snap and "2031" in snap, snap[:500])
+
+    # one approval, one fill; and a denial
+    text, err = tool("vault_fill_card")
+    check("a second fill needs a new approval", not err and "approve" in text.lower() and "Filled" not in text,
+          text[:120])
+    status, page = owner_answers(base, "deny")
+    check("the owner can deny", status == 200 and "Denied" in page, f"{status} {page[:80]}")
+    time.sleep(3)
+    text, err = tool("vault_fill_card")
+    check("a denied card is not filled", err and "denied" in text.lower(), text[:120])
+
+    # card fields inside a frame from another host, as payment providers do
+    tool("browser_navigate", {"url": f"{PAGES}/checkout-frame.html"})
+    tool("vault_fill_card")
+    owner_answers(base, "approve")
+    time.sleep(3)
+    text, err = tool("vault_fill_card")
+    check("fills card fields inside a provider frame", not err and "card number" in text
+          and "expiry date" in text and "security code" in text, text[:200])
+    text, err = tool("vault_fill_card", {"item": "no such card"})
+    check("an unknown card name is refused with the choices", err and "Everyday card" in text
+          and CARD_NUMBER not in text, text[:160])
+
+    # secure notes
+    text, err = tool("vault_find_notes", {"query": "wifi"})
+    check("vault_find_notes lists names only", not err and "Wifi at home" in text and "Wifi at work" in text
+          and "correct-horse" not in text, text[:200])
+    text, err = tool("vault_read_note", {"item": "Wifi at home"})
+    check("vault_read_note returns the note and its fields", not err and "correct-horse-battery" in text
+          and "router: 192.168.1.1" in text, text[:200])
+    text, err = tool("vault_read_note", {"item": "wifi"})
+    check("an ambiguous note name asks which one", err and "Wifi at work" in text and "ask reception" not in text,
+          text[:200])
 
     # owner-only pages: the password manager's prompts live on chrome-extension:// pages
     text, err = tool("browser_navigate", {"url": "chrome://version"})

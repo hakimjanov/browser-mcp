@@ -9,12 +9,19 @@ import sys
 
 PASSWORD = "T3st-Pa55word!x"
 TOTP = "424242"
+CARD_NUMBER = "4000123412341234"
+CARD_CODE = "737"
 
 ITEMS = [
     {"id": "item-main", "name": "Test Site", "type": 1,
      "login": {"username": "owner@example.com", "password": PASSWORD, "totp": "otpauth://fake",
                "uris": [{"uri": "http://gateway:9000"}]}},
-    {"id": "item-note", "name": "A secure note", "type": 2, "notes": "not a login"},
+    {"id": "item-note", "name": "Wifi at home", "type": 2, "notes": "network: HomeNet\nkey: correct-horse-battery",
+     "fields": [{"name": "router", "value": "192.168.1.1"}]},
+    {"id": "item-note-2", "name": "Wifi at work", "type": 2, "notes": "ask reception"},
+    {"id": "item-card", "name": "Everyday card", "type": 3,
+     "card": {"cardholderName": "Test Owner", "brand": "Visa", "number": CARD_NUMBER,
+              "expMonth": "9", "expYear": "2031", "code": CARD_CODE}},
 ]
 SECOND = {"id": "item-second", "name": "Test Site (work)", "type": 1,
           "login": {"username": "work@example.com", "password": "W0rk-Secret-9z", "totp": None,
@@ -38,7 +45,7 @@ elif args[:2] == ["list", "items"]:
         q = args[args.index("--search") + 1].lower()
         print(json.dumps([i for i in ITEMS + [SECOND] if q in i["name"].lower()]))
     else:
-        print(json.dumps(ITEMS))
+        print(json.dumps(ITEMS + [SECOND]))
 elif args[:2] == ["get", "totp"]:
     print(TOTP)
 else:

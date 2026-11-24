@@ -57,6 +57,8 @@ services:
       - GATEWAY_TOKEN=${GATEWAY_TOKEN:?set GATEWAY_TOKEN in .env}
       - GATEWAY_HIDDEN_TOOLS=${GATEWAY_HIDDEN_TOOLS:-}
       - VAULT_SYNC_MINUTES=${VAULT_SYNC_MINUTES:-30}
+      - VAULT_APPROVAL_TYPES=${VAULT_APPROVAL_TYPES:-}
+      - VAULT_APPROVAL_MINUTES=${VAULT_APPROVAL_MINUTES:-10}
       - VAULT_SERVER=${VAULT_SERVER:-}
     ports:
       # MCP endpoint, on the host's loopback only; the reverse proxy publishes it.
