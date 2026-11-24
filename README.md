@@ -86,7 +86,11 @@ Add a remote MCP server (Streamable HTTP) in your MCP client:
 
 ## Using the live view
 
-Open the live-view link from the access file and enter `VIEW_PASSWORD`. You see and control the same browser the assistant uses. Typical uses:
+Open the live-view link from the access file and enter `VIEW_PASSWORD`. You see and control the same browser the assistant uses.
+
+To skip the prompt, bookmark the link with `#password=<VIEW_PASSWORD>` added to the end. The part after `#` stays in your browser and is never sent to the server.
+
+Typical uses:
 
 - the first sign-in to a site (the session then persists in the profile)
 - 2FA codes and CAPTCHAs
@@ -114,5 +118,6 @@ python3 scripts/make-seccomp.py default.json docker/seccomp-chrome.json
 
 - **Page content:** action tools such as `browser_navigate` reply with the page title and URL only (`--snapshot-mode none`). The assistant calls `browser_snapshot` to read the page. In the default mode Playwright MCP links to a snapshot file on the server, which a remote client cannot open.
 - **One browser, shared:** every MCP session and the live view use the same browser and tabs (`--shared-browser-context`).
+- **Idle shutdown:** Chrome closes after `BROWSER_IDLE_MINUTES` (default 120) without a tool call and starts again on the next one. While it is closed the live view shows an empty screen.
 - **Bot checks:** the server has a datacenter address. Some sites, Google sign-in in particular, challenge or refuse automated browsers; signing in by hand through the live view gives the best odds.
 - **Client ranges change.** If your MCP client's provider publishes new outbound ranges, run `deploy/install-route.py` again with `--rotate` and the new `--allow` list.

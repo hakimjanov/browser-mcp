@@ -157,6 +157,11 @@ def main() -> None:
             "\n"
             "Live view (open in any browser, then enter VIEW_PASSWORD from .env)\n"
             f"  {base}/{view_secret}/vnc.html?path={view_secret}/websockify&autoconnect=1&resize=scale\n"
+            "\n"
+            "To skip the password prompt, bookmark the same link with\n"
+            "  #password=<VIEW_PASSWORD>\n"
+            "added to the end. The part after # stays in your browser and is never sent\n"
+            "to the server or written to its logs.\n"
         )
     os.chmod(ACCESS_FILE, 0o600)
     print(f"routes installed and nginx reloaded; connection details are in {ACCESS_FILE}")
