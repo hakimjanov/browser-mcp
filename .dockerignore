@@ -1,6 +1,10 @@
 .git
 .env
 data
+vault
+.test-data
+.test-vault
+gateway
 deploy
 scripts
 README.md

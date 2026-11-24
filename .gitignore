@@ -1,5 +1,10 @@
 .env
 data/
+vault/
+.test-data/
+.test-vault/
 *.log
 .DS_Store
 default.json
+__pycache__/
+.venv/

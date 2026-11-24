@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Stand-in for the Bitwarden CLI, used by the end-to-end test.
+
+It answers the handful of commands the gateway uses from a fixed two-item
+vault, so the whole sign-in path can be tested without a real account.
+"""
+import json
+import sys
+
+PASSWORD = "T3st-Pa55word!x"
+TOTP = "424242"
+
+ITEMS = [
+    {"id": "item-main", "name": "Test Site", "type": 1,
+     "login": {"username": "owner@example.com", "password": PASSWORD, "totp": "otpauth://fake",
+               "uris": [{"uri": "http://gateway:9000"}]}},
+    {"id": "item-note", "name": "A secure note", "type": 2, "notes": "not a login"},
+]
+SECOND = {"id": "item-second", "name": "Test Site (work)", "type": 1,
+          "login": {"username": "work@example.com", "password": "W0rk-Secret-9z", "totp": None,
+                    "uris": [{"uri": "http://gateway:9000/two"}]}}
+
+args = [a for a in sys.argv[1:] if a != "--nointeraction"]
+
+if args[:1] == ["status"]:
+    print(json.dumps({"serverUrl": None, "lastSync": "2026-01-01T00:00:00.000Z",
+                      "userEmail": "owner@example.com", "status": "unlocked"}))
+elif args[:1] == ["sync"]:
+    print("Syncing complete.")
+elif args[:2] == ["list", "items"]:
+    if "--url" in args:
+        url = args[args.index("--url") + 1]
+        found = [ITEMS[0]] if "gateway:9000" in url else []
+        if "two-accounts" in url:
+            found.append(SECOND)
+        print(json.dumps(found))
+    elif "--search" in args:
+        q = args[args.index("--search") + 1].lower()
+        print(json.dumps([i for i in ITEMS + [SECOND] if q in i["name"].lower()]))
+    else:
+        print(json.dumps(ITEMS))
+elif args[:2] == ["get", "totp"]:
+    print(TOTP)
+else:
+    sys.stderr.write(f"fake-bw: unsupported command {args}\n")
+    sys.exit(1)

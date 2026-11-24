@@ -9,6 +9,9 @@ set -euo pipefail
 # --shared-browser-context  every MCP client sees the same browser, so the
 #                        human on the live view and the assistant share tabs.
 # --sandbox              keep Chrome's own sandbox on (needs the seccomp profile).
+# --ignore-roots         do not ask the client for workspace folders. The
+#                        gateway cannot answer that question, and the browser
+#                        would wait for the answer before starting Chrome.
 # --idle-timeout         close Chrome after this long without a tool call; the
 #                        next call starts it again. Logins live in the profile,
 #                        so nothing is lost. 0 keeps it open forever.
@@ -21,5 +24,6 @@ exec playwright-mcp \
     --user-data-dir /data/profile \
     --output-dir /data/output \
     --shared-browser-context \
+    --ignore-roots \
     --idle-timeout "$(( ${BROWSER_IDLE_MINUTES:-120} * 60000 ))" \
     ${MCP_EXTRA_ARGS:-}

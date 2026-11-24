@@ -14,7 +14,13 @@ It inserts two locations in front of the site's catch-all `location /`:
 
 and writes everything needed to connect to ACCESS_FILE (root-only). Nothing secret
 is printed. The site file is backed up first and restored if `nginx -t` fails.
-Running it again is a no-op unless --rotate is given, which replaces all secrets.
+
+Running it again rewrites the routes with the same secrets and source ranges,
+which is how configuration changes are applied. --rotate replaces every secret.
+
+After its own checks nginx adds the gateway's bearer token (GATEWAY_TOKEN from
+the project's .env) to the request, so the gateway cannot be used by anything
+on the server that bypasses nginx.
 
 --allow takes the address ranges your MCP client connects from (hosted clients
 publish their outbound ranges). Give it once per range. Without --allow the
@@ -62,7 +68,7 @@ LOCATIONS = """    {begin} (locations)
         proxy_pass http://127.0.0.1:{mcp_port}/;
         proxy_set_header Host $host;
         proxy_set_header X-API-Key "";
-        proxy_set_header Authorization "";
+        proxy_set_header Authorization "Bearer {gateway_token}";
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
@@ -91,6 +97,33 @@ LOCATIONS = """    {begin} (locations)
 """
 
 
+def read_env(path: str) -> dict:
+    values = {}
+    try:
+        for line in open(path):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, value = line.partition("=")
+                values[key.strip()] = value.strip()
+    except OSError:
+        pass
+    return values
+
+
+def existing_settings(conf: str) -> dict:
+    """Secrets and ranges of an earlier install, read back from the site file."""
+    found = {}
+    token = re.search(r'\$browser_mcp_token_ok \{\s*default 0;\s*"~\^([0-9a-f]{64})', conf)
+    paths = re.findall(r"location /([0-9a-f]{32})/ \{", "".join(
+        re.findall(re.escape(BEGIN) + r" \(locations\).*?" + re.escape(END), conf, re.S)))
+    geo = re.search(r"geo \$browser_mcp_allowed_source \{(.*?)\}", conf, re.S)
+    if token and len(paths) == 2:
+        found.update(token=token.group(1), mcp_secret=paths[0], view_secret=paths[1])
+    if geo:
+        found["ranges"] = [r for r in re.findall(r"^\s*(\S+) 1;", geo.group(1), re.M) if r != "127.0.0.1"]
+    return found
+
+
 def strip_existing(conf: str) -> str:
     pattern = re.compile(r"[ \t]*" + re.escape(BEGIN) + r".*?" + re.escape(END) + r"[^\n]*\n\n?", re.S)
     return pattern.sub("", conf)
@@ -104,14 +137,20 @@ def main() -> None:
     ap.add_argument("--view-port", type=int, default=6080)
     ap.add_argument("--allow", action="append", default=[], metavar="CIDR",
                     help="source range allowed to reach the MCP endpoint (repeatable)")
+    ap.add_argument("--env-file", default=".env", help="project .env holding GATEWAY_TOKEN (default: ./.env)")
     ap.add_argument("--rotate", action="store_true", help="replace the existing secrets")
     args = ap.parse_args()
 
     os.umask(0o077)
     conf = open(args.site_file).read()
-    if BEGIN in conf and not args.rotate:
-        print("routes already installed; use --rotate to replace the secrets")
-        return
+    env = read_env(args.env_file)
+    gateway_token, view_password = env.get("GATEWAY_TOKEN", ""), env.get("VIEW_PASSWORD", "")
+    if not re.fullmatch(r"[A-Za-z0-9._~-]{16,}", gateway_token):
+        sys.exit(f"GATEWAY_TOKEN is missing from {args.env_file} (or has unusual characters); nothing changed")
+    previous = existing_settings(conf)
+    keep = bool(previous.get("token")) and not args.rotate
+    if not args.allow and previous.get("ranges"):
+        args.allow = previous["ranges"]
 
     catch_all = re.search(r"^[ \t]*(#[^\n]*\n[ \t]*)?location / \{", conf, re.M)
     if not catch_all:
@@ -124,8 +163,11 @@ def main() -> None:
 
     conf = strip_existing(conf)
     catch_all = re.search(r"^[ \t]*(#[^\n]*\n[ \t]*)?location / \{", conf, re.M)
-    token = secrets.token_hex(32)
-    mcp_secret, view_secret = secrets.token_hex(16), secrets.token_hex(16)
+    if keep:
+        token, mcp_secret, view_secret = previous["token"], previous["mcp_secret"], previous["view_secret"]
+    else:
+        token = secrets.token_hex(32)
+        mcp_secret, view_secret = secrets.token_hex(16), secrets.token_hex(16)
 
     http_block = HTTP_BLOCK.format(
         begin=BEGIN, end=END, token=token,
@@ -134,7 +176,7 @@ def main() -> None:
     )
     locations = LOCATIONS.format(
         begin=BEGIN, end=END, mcp_port=args.mcp_port, view_port=args.view_port,
-        mcp_secret=mcp_secret, view_secret=view_secret,
+        mcp_secret=mcp_secret, view_secret=view_secret, gateway_token=gateway_token,
     )
     conf = http_block + conf[:catch_all.start()] + locations + conf[catch_all.start():]
     with open(args.site_file, "w") as f:
@@ -158,13 +200,14 @@ def main() -> None:
             "Live view (open in any browser, then enter VIEW_PASSWORD from .env)\n"
             f"  {base}/{view_secret}/vnc.html?path={view_secret}/websockify&autoconnect=1&resize=scale\n"
             "\n"
-            "To skip the password prompt, bookmark the same link with\n"
-            "  #password=<VIEW_PASSWORD>\n"
-            "added to the end. The part after # stays in your browser and is never sent\n"
-            "to the server or written to its logs.\n"
+            "Bookmark that opens without the password prompt (the part after # stays in\n"
+            "your browser and is never sent to the server or written to its logs)\n"
+            f"  {base}/{view_secret}/vnc.html?path={view_secret}/websockify&autoconnect=1&resize=scale"
+            f"#password={view_password or '<VIEW_PASSWORD>'}\n"
         )
     os.chmod(ACCESS_FILE, 0o600)
-    print(f"routes installed and nginx reloaded; connection details are in {ACCESS_FILE}")
+    print(f"routes {'refreshed with the same secrets' if keep else 'installed with new secrets'}; nginx reloaded")
+    print(f"connection details are in {ACCESS_FILE}")
     if not args.allow:
         print("note: no --allow ranges given, so the source-address gate is open")
     print(f"site file backup: {backup}")

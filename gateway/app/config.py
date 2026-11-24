@@ -1,0 +1,29 @@
+import os
+
+
+def _csv(name: str) -> set:
+    return {v.strip() for v in os.getenv(name, "").split(",") if v.strip()}
+
+
+class Config:
+    # Playwright MCP inside the browser container.
+    UPSTREAM_URL = os.getenv("UPSTREAM_URL", "http://browser:8931/mcp")
+
+    HOST = os.getenv("GATEWAY_HOST", "0.0.0.0")
+    PORT = int(os.getenv("GATEWAY_PORT", "8930"))
+    # Bearer token the reverse proxy sends after its own checks. Required.
+    TOKEN = os.getenv("GATEWAY_TOKEN", "")
+
+    # Browser tools that are not offered to the client. Both can read form
+    # values back out of a page, which would defeat the vault's "fill without
+    # revealing" promise.
+    HIDDEN_TOOLS = _csv("GATEWAY_HIDDEN_TOOLS") or {"browser_run_code_unsafe", "browser_evaluate"}
+
+    # Bitwarden CLI.
+    BW_BIN = os.getenv("VAULT_BW_BIN", "bw")
+    BW_DATA_DIR = os.getenv("BITWARDENCLI_APPDATA_DIR", "/vault/cli")
+    SESSION_FILE = os.getenv("VAULT_SESSION_FILE", "/vault/session")
+    SYNC_MINUTES = int(os.getenv("VAULT_SYNC_MINUTES", "30"))
+    # Logins are only filled on https pages. Hosts listed here are exempt
+    # (meant for tests against a local page).
+    ALLOW_HTTP_HOSTS = _csv("VAULT_ALLOW_HTTP_HOSTS")

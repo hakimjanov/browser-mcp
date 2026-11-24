@@ -1,28 +1,69 @@
+# Two containers:
+#   browser  Chrome on a virtual screen, Playwright MCP and the live view
+#   gateway  the MCP endpoint clients talk to: forwards browser tools, adds
+#            instructions and the password-vault tools
+#
+# The gateway is the only thing that can reach the browser's MCP port, and the
+# vault lives only in the gateway, so a compromised page cannot reach it.
+#
+# Settings come from .env (see .env.example).
+
+x-hardening: &hardening
+  restart: unless-stopped
+  init: true
+  cap_drop:
+    - ALL
+
 services:
   browser:
+    <<: *hardening
     build: .
     image: browser-mcp:local
-    container_name: browser-mcp
-    restart: unless-stopped
-    init: true
-    env_file:
-      - .env
-    # Both ports are published on the host's loopback only. The reverse proxy
-    # is the single way in and enforces the gates (see deploy/).
+    container_name: ${NAME_PREFIX:-browser-mcp}
+    environment:
+      # Host header the gateway uses on the compose network.
+      - MCP_ALLOWED_HOSTS=browser:8931
+      - VIEW_PASSWORD=${VIEW_PASSWORD:?set VIEW_PASSWORD in .env}
+      - BROWSER_IDLE_MINUTES=${BROWSER_IDLE_MINUTES:-120}
+      - SCREEN_WIDTH=${SCREEN_WIDTH:-1280}
+      - SCREEN_HEIGHT=${SCREEN_HEIGHT:-800}
+      - MCP_EXTRA_ARGS=${MCP_EXTRA_ARGS:---snapshot-mode none --output-max-size 209715200}
+      - TZ=${TZ:-UTC}
     ports:
-      - "127.0.0.1:${MCP_PORT:-8931}:8931"
+      # Live view, on the host's loopback only; the reverse proxy publishes it.
       - "127.0.0.1:${VIEW_PORT:-6080}:6080"
     volumes:
       # Chrome profile (logins, cookies) and files the browser saves.
-      - ./data:/data
+      - ${DATA_DIR:-./data}:/data
     # Chrome needs a real /dev/shm; the default 64 MB makes tabs crash.
     shm_size: "1gb"
     # Hard ceilings so a runaway page cannot starve the rest of the server.
     mem_limit: ${MEM_LIMIT:-2g}
     cpus: ${CPU_LIMIT:-2}
-    cap_drop:
-      - ALL
     security_opt:
       - no-new-privileges:true
       # Docker's default profile plus user namespaces, so Chrome's sandbox stays on.
       - seccomp=./docker/seccomp-chrome.json
+
+  gateway:
+    <<: *hardening
+    build: ./gateway
+    image: browser-mcp-gateway:local
+    container_name: ${NAME_PREFIX:-browser-mcp}-gateway
+    depends_on:
+      - browser
+    environment:
+      - UPSTREAM_URL=http://browser:8931/mcp
+      - GATEWAY_TOKEN=${GATEWAY_TOKEN:?set GATEWAY_TOKEN in .env}
+      - GATEWAY_HIDDEN_TOOLS=${GATEWAY_HIDDEN_TOOLS:-}
+      - VAULT_SYNC_MINUTES=${VAULT_SYNC_MINUTES:-30}
+      - VAULT_SERVER=${VAULT_SERVER:-}
+    ports:
+      # MCP endpoint, on the host's loopback only; the reverse proxy publishes it.
+      - "127.0.0.1:${MCP_PORT:-8931}:8930"
+    volumes:
+      # Encrypted vault cache and its session key. Nothing else mounts this.
+      - ${VAULT_DIR:-./vault}:/vault
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true

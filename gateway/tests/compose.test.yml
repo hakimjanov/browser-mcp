@@ -1,0 +1,9 @@
+# Test wiring: a stand-in vault and plain-http test pages served from the gateway container.
+services:
+  gateway:
+    environment:
+      - VAULT_BW_BIN=/app/tests/fake-bw
+      - VAULT_SESSION_FILE=/app/tests/session
+      - VAULT_ALLOW_HTTP_HOSTS=gateway
+    volumes:
+      - ./gateway/tests:/app/tests:ro
