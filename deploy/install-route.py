@@ -3,16 +3,23 @@
 
 Run as root on the server:
 
-    python3 deploy/install-route.py /etc/nginx/sites-available/my-mcp.example.com my-mcp.example.com
+    python3 deploy/install-route.py /etc/nginx/sites-available/my-mcp.example.com my-mcp.example.com \\
+        --allow 203.0.113.0/24 --allow 198.51.100.0/24
 
 It inserts two locations in front of the site's catch-all `location /`:
 
   /<mcp secret>/    -> 127.0.0.1:<MCP_PORT>   the MCP endpoint, behind three gates
+                                                (secret path, source address, header token)
   /<view secret>/   -> 127.0.0.1:<VIEW_PORT>  the live view (asks for VIEW_PASSWORD)
 
 and writes everything needed to connect to ACCESS_FILE (root-only). Nothing secret
 is printed. The site file is backed up first and restored if `nginx -t` fails.
 Running it again is a no-op unless --rotate is given, which replaces all secrets.
+
+--allow takes the address ranges your MCP client connects from (hosted clients
+publish their outbound ranges). Give it once per range. Without --allow the
+source-address gate is left open and only the path and the token protect the
+endpoint.
 """
 import argparse
 import os
@@ -26,15 +33,11 @@ import time
 ACCESS_FILE = "/root/browser-mcp-access.txt"
 BEGIN, END = "# >>> browser-mcp", "# <<< browser-mcp"
 
-# Anthropic's published outbound ranges for MCP tool calls
-# (https://platform.claude.com/docs/en/api/ip-addresses). 127.0.0.1 allows tests
-# from the server itself.
-ANTHROPIC_RANGES = ["160.79.104.0/21", "153.61.208.0/20"]
-
 HTTP_BLOCK = """{begin} (http level)
-# Gate 2: only Claude's servers may reach the MCP endpoint.
+# Gate 2: only these source addresses may reach the MCP endpoint
+# (127.0.0.1 allows tests from the server itself).
 geo $browser_mcp_allowed_source {{
-    default 0;
+    default {default};
 {ranges}
     127.0.0.1 1;
 }}
@@ -99,6 +102,8 @@ def main() -> None:
     ap.add_argument("host")
     ap.add_argument("--mcp-port", type=int, default=8931)
     ap.add_argument("--view-port", type=int, default=6080)
+    ap.add_argument("--allow", action="append", default=[], metavar="CIDR",
+                    help="source range allowed to reach the MCP endpoint (repeatable)")
     ap.add_argument("--rotate", action="store_true", help="replace the existing secrets")
     args = ap.parse_args()
 
@@ -124,7 +129,8 @@ def main() -> None:
 
     http_block = HTTP_BLOCK.format(
         begin=BEGIN, end=END, token=token,
-        ranges="\n".join(f"    {r} 1;" for r in ANTHROPIC_RANGES),
+        default=0 if args.allow else 1,
+        ranges="\n".join(f"    {r} 1;" for r in args.allow),
     )
     locations = LOCATIONS.format(
         begin=BEGIN, end=END, mcp_port=args.mcp_port, view_port=args.view_port,
@@ -154,6 +160,8 @@ def main() -> None:
         )
     os.chmod(ACCESS_FILE, 0o600)
     print(f"routes installed and nginx reloaded; connection details are in {ACCESS_FILE}")
+    if not args.allow:
+        print("note: no --allow ranges given, so the source-address gate is open")
     print(f"site file backup: {backup}")
 
 

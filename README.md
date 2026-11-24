@@ -1,13 +1,13 @@
 # Browser MCP
 
-A self-hosted browser that Claude can drive from any client (web, desktop, phone) through a remote MCP connector.
+A self-hosted browser that an AI assistant can drive from any device through a remote MCP connector.
 
 It is a real Google Chrome running on a virtual screen inside one Docker container, controlled by Microsoft's [Playwright MCP](https://github.com/microsoft/playwright-mcp). The browser profile lives on disk, so sites stay signed in between sessions. A live view of the same screen lets you open the browser from your own phone or laptop to log in, enter a 2FA code or solve a CAPTCHA by hand.
 
 ## How it fits together
 
 ```
-Claude connector ──HTTPS──▶ nginx ──▶ 127.0.0.1:8931  Playwright MCP ─┐
+MCP client ───────HTTPS──▶ nginx ──▶ 127.0.0.1:8931  Playwright MCP ─┐
                              │                                         ├─ Chrome on Xvfb (:99)
 your phone ───────HTTPS──▶ nginx ──▶ 127.0.0.1:6080  noVNC ─ x11vnc ──┘
 ```
@@ -26,7 +26,7 @@ A signed-in browser is the most sensitive thing on the server, so nothing is rea
 **MCP endpoint**
 
 1. **Secret path.** The endpoint lives under a random 128-bit path; every other path on the host returns 404.
-2. **Source address.** Only Anthropic's published outbound ranges (where Claude's connector calls come from) are accepted.
+2. **Source address.** Only the address ranges your MCP client connects from are accepted. Hosted clients publish their outbound ranges.
 3. **Request header.** The connector must send a 256-bit token as `X-API-Key` (or `Authorization: Bearer`).
 
 A request that fails any gate gets the same 404 as a wrong path, so nothing reveals which gate failed. Playwright MCP additionally rejects any `Host` header other than the configured one.
@@ -44,7 +44,7 @@ Secret path plus a password. It cannot be limited by source address because you 
 
 **What this does not protect against**
 
-- Anyone who has the connector URL *and* the header token can use the browser through Claude.
+- Anyone who has the connector URL *and* the header token, and can send requests from an allowed range, can use the browser.
 - Web pages can contain text aimed at the assistant. Keep that in mind before giving the browser access to high-value accounts.
 
 ## Deploy
@@ -68,28 +68,29 @@ python3 scripts/smoke-test.py http://127.0.0.1:8931/mcp --host <public host name
 Publish it through nginx with fresh secrets:
 
 ```bash
-python3 deploy/install-route.py /etc/nginx/sites-available/<site> <public host name>
+python3 deploy/install-route.py /etc/nginx/sites-available/<site> <public host name> \
+    --allow <client range> --allow <another range>
 cat /root/browser-mcp-access.txt
 ```
 
-`install-route.py` backs up the site file, restores it if `nginx -t` fails, and writes the connector URL, the header token and the live-view link to `/root/browser-mcp-access.txt` (root-only). Run it with `--rotate` to replace every secret, then update the connector.
+`install-route.py` backs up the site file, restores it if `nginx -t` fails, and writes the connector URL, the header token and the live-view link to `/root/browser-mcp-access.txt` (root-only). Run it with `--rotate` (and the same `--allow` ranges) to replace every secret, then update the connector. Without `--allow` the source-address gate is left open.
 
 `deploy/nginx-browser.conf.example` shows the resulting nginx configuration.
 
-## Connect Claude
+## Connect a client
 
-In Claude: Settings → Connectors → Add custom connector.
+Add a remote MCP server (Streamable HTTP) in your MCP client:
 
 - **URL:** the `URL` line from the access file
-- **Authentication:** request header `X-API-Key` with the `Header value` from the access file
+- **Authentication:** request header `X-API-Key` with the `Header value` from the access file (`Authorization: Bearer <value>` works too)
 
 ## Using the live view
 
-Open the live-view link from the access file and enter `VIEW_PASSWORD`. You see and control the same browser Claude uses. Typical uses:
+Open the live-view link from the access file and enter `VIEW_PASSWORD`. You see and control the same browser the assistant uses. Typical uses:
 
 - the first sign-in to a site (the session then persists in the profile)
 - 2FA codes and CAPTCHAs
-- checking what Claude is doing
+- checking what the assistant is doing
 
 ## Operations
 
@@ -114,4 +115,4 @@ python3 scripts/make-seccomp.py default.json docker/seccomp-chrome.json
 - **Page content:** action tools such as `browser_navigate` reply with the page title and URL only (`--snapshot-mode none`). The assistant calls `browser_snapshot` to read the page. In the default mode Playwright MCP links to a snapshot file on the server, which a remote client cannot open.
 - **One browser, shared:** every MCP session and the live view use the same browser and tabs (`--shared-browser-context`).
 - **Bot checks:** the server has a datacenter address. Some sites, Google sign-in in particular, challenge or refuse automated browsers; signing in by hand through the live view gives the best odds.
-- **Anthropic's ranges** are listed in `deploy/install-route.py`. If Anthropic changes them, update the list and run the script with `--rotate`.
+- **Client ranges change.** If your MCP client's provider publishes new outbound ranges, run `deploy/install-route.py` again with `--rotate` and the new `--allow` list.
