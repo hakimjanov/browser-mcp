@@ -10,7 +10,7 @@ It inserts two locations in front of the site's catch-all `location /`:
 
   /<mcp secret>/    -> 127.0.0.1:<MCP_PORT>   the MCP endpoint, behind three gates
                                                 (secret path, source address, header token)
-  /<view secret>/   -> 127.0.0.1:<VIEW_PORT>  the live view (asks for VIEW_PASSWORD)
+  /<view secret>/   -> 127.0.0.1:<VIEW_PORT>  the live view (KasmVNC web client)
 
 and writes everything needed to connect to ACCESS_FILE (root-only). Nothing secret
 is printed. The site file is backed up first and restored if `nginx -t` fails.
@@ -94,7 +94,7 @@ LOCATIONS = """    {begin} (locations)
     }}
 
     # Live view of the same browser (127.0.0.1:{view_port}), for logging in and
-    # solving challenges by hand. Open from any device; it asks for VIEW_PASSWORD.
+    # solving challenges by hand. Open from any device; the secret path is the lock.
     location /{view_secret}/ {{
         proxy_pass http://127.0.0.1:{view_port}/;
         proxy_http_version 1.1;
@@ -160,7 +160,7 @@ def main() -> None:
     os.umask(0o077)
     conf = open(args.site_file).read()
     env = read_env(args.env_file)
-    gateway_token, view_password = env.get("GATEWAY_TOKEN", ""), env.get("VIEW_PASSWORD", "")
+    gateway_token = env.get("GATEWAY_TOKEN", "")
     if not re.fullmatch(r"[A-Za-z0-9._~-]{16,}", gateway_token):
         sys.exit(f"GATEWAY_TOKEN is missing from {args.env_file} (or has unusual characters); nothing changed")
     previous = existing_settings(conf)
@@ -227,13 +227,8 @@ def main() -> None:
             "  Request header: X-API-Key\n"
             f"  Header value:   {token}\n"
             "\n"
-            "Live view (open in any browser, then enter VIEW_PASSWORD from .env)\n"
-            f"  {base}/{view_secret}/vnc.html?path={view_secret}/websockify&autoconnect=1&resize=scale\n"
-            "\n"
-            "Bookmark that opens without the password prompt (the part after # stays in\n"
-            "your browser and is never sent to the server or written to its logs)\n"
-            f"  {base}/{view_secret}/vnc.html?path={view_secret}/websockify&autoconnect=1&resize=scale"
-            f"#password={view_password or '<VIEW_PASSWORD>'}\n"
+            "Live view (bookmark it; works on phones and computers, no password)\n"
+            f"  {base}/{view_secret}/index.html?path={view_secret}/websockify&resize=remote\n"
         )
     os.chmod(ACCESS_FILE, 0o600)
     print(f"routes {'refreshed with the same secrets' if keep else 'installed with new secrets'}; nginx reloaded")

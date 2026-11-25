@@ -23,7 +23,6 @@ services:
     environment:
       # Host header the gateway uses on the compose network.
       - MCP_ALLOWED_HOSTS=browser:8931
-      - VIEW_PASSWORD=${VIEW_PASSWORD:?set VIEW_PASSWORD in .env}
       - BROWSER_IDLE_MINUTES=${BROWSER_IDLE_MINUTES:-120}
       - SCREEN_WIDTH=${SCREEN_WIDTH:-1280}
       - SCREEN_HEIGHT=${SCREEN_HEIGHT:-800}

@@ -3,17 +3,11 @@ set -euo pipefail
 
 mkdir -p /data/profile /data/output
 
-# The live view is as powerful as the MCP itself, so it never starts without a password.
-if [ -z "${VIEW_PASSWORD:-}" ]; then
-    echo "VIEW_PASSWORD is not set; refusing to start." >&2
-    exit 1
-fi
-x11vnc -storepasswd "$VIEW_PASSWORD" /tmp/vnc.pass >/dev/null 2>&1
-chmod 600 /tmp/vnc.pass
-unset VIEW_PASSWORD
-
 # A lock left by an unclean shutdown would stop Chrome from reopening the profile.
 rm -f /data/profile/SingletonLock /data/profile/SingletonCookie /data/profile/SingletonSocket
+# The container is stopped, not Chrome closed, so Chrome would think it crashed
+# and show a "Restore pages?" bubble over every first page.
+sed -i 's/"exit_type":"Crashed"/"exit_type":"Normal"/' /data/profile/Default/Preferences 2>/dev/null || true
 
 export SCREEN_WIDTH="${SCREEN_WIDTH:-1280}"
 export SCREEN_HEIGHT="${SCREEN_HEIGHT:-800}"

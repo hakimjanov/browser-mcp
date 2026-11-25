@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 export COMPOSE_PROJECT_NAME=bmtest NAME_PREFIX=bmtest
 export MCP_PORT=18931 VIEW_PORT=16080
 export DATA_DIR=./.test-data VAULT_DIR=./.test-vault
-export GATEWAY_TOKEN=test-token VIEW_PASSWORD=testtest
+export GATEWAY_TOKEN=test-token
 COMPOSE="docker compose -f docker-compose.yml -f gateway/tests/compose.test.yml"
 
 cleanup() {

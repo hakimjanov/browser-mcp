@@ -2,14 +2,14 @@
 
 A self-hosted browser that an AI assistant can drive from any device through a remote MCP connector, with sign-ins handled by your password manager.
 
-It is a real Google Chrome running on a virtual screen, controlled by Microsoft's [Playwright MCP](https://github.com/microsoft/playwright-mcp). The browser profile lives on disk, so sites stay signed in between sessions. A live view of the same screen lets you open the browser from your own phone or laptop to log in, enter a 2FA code or solve a CAPTCHA by hand. A small gateway in front adds instructions for the assistant and tools that fill logins from a Bitwarden vault without ever showing the credentials.
+It is a real Google Chrome running on a virtual screen, controlled by Microsoft's [Playwright MCP](https://github.com/microsoft/playwright-mcp). The browser profile lives on disk, so sites stay signed in between sessions. A live view of the same screen ([KasmVNC](https://github.com/kasmtech/KasmVNC)'s web client) lets you open the browser from your own phone or laptop to log in, enter a 2FA code or solve a CAPTCHA by hand. A small gateway in front adds instructions for the assistant and tools that fill logins from a Bitwarden vault without ever showing the credentials.
 
 ## How it fits together
 
 ```
 MCP client ──HTTPS──▶ nginx ──▶ gateway ──▶ browser: Playwright MCP ─┐
-                        │        │  └─ Bitwarden CLI + vault cache    ├─ Chrome on Xvfb
-your phone ──HTTPS──▶ nginx ─────┼──────▶ browser: noVNC ─ x11vnc ───┘
+                        │        │  └─ Bitwarden CLI + vault cache    ├─ Chrome on KasmVNC
+your phone ──HTTPS──▶ nginx ─────┼──────▶ browser: KasmVNC web ──────┘
                                  └─ instructions, vault tools, secret scrubbing
 ```
 
@@ -17,7 +17,7 @@ Two containers:
 
 | Container | What runs in it | What it stores |
 |---|---|---|
-| `browser` | Chrome, Playwright MCP, the live view (Xvfb, openbox, x11vnc, noVNC) | `data/profile` (cookies, logins), `data/output` (screenshots) |
+| `browser` | Chrome, Playwright MCP, the live view (KasmVNC's X server and web client, openbox) | `data/profile` (cookies, logins), `data/output` (screenshots) |
 | `gateway` | The MCP endpoint clients talk to, plus the Bitwarden CLI | `vault/` (encrypted vault cache and its session key) |
 
 Only the gateway can reach the browser's MCP port, and the vault lives only in the gateway, so a compromised page has no path to it.
@@ -69,7 +69,7 @@ A request that fails a gate gets the same 404 as a wrong path, so nothing reveal
 
 **Live view**
 
-Secret path plus a password. It cannot be limited by source address because you open it from wherever you are. VNC passwords are only 8 characters, so the path is the real protection: treat the live-view link like a password.
+The secret path is the only lock, so treat the live-view link like a password. It cannot be limited by source address because you open it from wherever you are.
 
 **Containers**
 
@@ -90,7 +90,7 @@ On the server (Docker and an nginx site with TLS and a catch-all `location / { r
 
 ```bash
 cp .env.example .env
-# set GATEWAY_TOKEN (openssl rand -hex 32) and VIEW_PASSWORD (openssl rand -base64 6)
+# set GATEWAY_TOKEN (openssl rand -hex 32)
 chmod 600 .env
 mkdir -p data/output vault && chown -R 1000:1000 data vault && chmod 700 data vault
 docker compose up -d --build
@@ -127,7 +127,9 @@ Add a remote MCP server (Streamable HTTP) in your MCP client:
 
 ## Using the live view
 
-Open the live-view link from the access file and enter `VIEW_PASSWORD`, or use the bookmark link from the same file, which opens without the prompt. You see and control the same browser the assistant uses.
+Open the live-view link from the access file and bookmark it. You see and control the same browser the assistant uses.
+
+On a phone the screen resizes to fit your device, and the control bar on the left has a keyboard button for typing. When nobody has been watching for a minute, the screen goes back to its normal size (`SCREEN_WIDTH` x `SCREEN_HEIGHT`). A key that is still held when you disconnect is released.
 
 Typical uses:
 
@@ -169,7 +171,6 @@ python3 scripts/make-seccomp.py default.json docker/seccomp-chrome.json
 
 - **Page content:** action tools such as `browser_navigate` reply with the page title and URL only (`--snapshot-mode none`). The assistant calls `browser_snapshot` to read the page.
 - **One browser, one session:** the gateway holds a single long-lived session to the browser. Playwright MCP drops a session's tabs when the session ends, so a session per request would lose the page after every call. The gateway reconnects by itself if the browser container restarts.
-- **Stuck keys:** if typing in the live view acts like keyboard shortcuts, a key (usually Ctrl) was left pressed. Reloading the live-view page releases every key.
 - **Idle shutdown:** Chrome closes after `BROWSER_IDLE_MINUTES` (default 120) without a tool call and starts again on the next one. While it is closed the live view shows an empty screen.
 - **Bot checks:** the server has a datacenter address. Some sites, Google sign-in in particular, challenge or refuse automated browsers; signing in by hand through the live view gives the best odds.
 - **Vault scope:** the gateway fills logins, verification codes and payment cards, and reads secure notes. Identities (name and address forms) are not handled. Passkeys work through the Bitwarden browser extension: install it in the browser through the live view and log in to it once. When a site asks for a passkey, the extension opens its prompt and the owner approves it in the live view.
