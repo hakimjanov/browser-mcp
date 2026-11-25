@@ -169,6 +169,7 @@ python3 scripts/make-seccomp.py default.json docker/seccomp-chrome.json
 
 - **Page content:** action tools such as `browser_navigate` reply with the page title and URL only (`--snapshot-mode none`). The assistant calls `browser_snapshot` to read the page.
 - **One browser, one session:** the gateway holds a single long-lived session to the browser. Playwright MCP drops a session's tabs when the session ends, so a session per request would lose the page after every call. The gateway reconnects by itself if the browser container restarts.
+- **Stuck keys:** if typing in the live view acts like keyboard shortcuts, a key (usually Ctrl) was left pressed. Reloading the live-view page releases every key.
 - **Idle shutdown:** Chrome closes after `BROWSER_IDLE_MINUTES` (default 120) without a tool call and starts again on the next one. While it is closed the live view shows an empty screen.
 - **Bot checks:** the server has a datacenter address. Some sites, Google sign-in in particular, challenge or refuse automated browsers; signing in by hand through the live view gives the best odds.
 - **Vault scope:** the gateway fills logins, verification codes and payment cards, and reads secure notes. Identities (name and address forms) are not handled. Passkeys work through the Bitwarden browser extension: install it in the browser through the live view and log in to it once. When a site asks for a passkey, the extension opens its prompt and the owner approves it in the live view.
