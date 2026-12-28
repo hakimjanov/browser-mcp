@@ -31,8 +31,8 @@ Only the gateway can reach the browser's MCP port, and the vault lives only in t
 - **`vault_find_notes`** and **`vault_read_note`** list secure notes by name and return the text of one.
 - **`browser_save_url`**, **`browser_list_files`** and **`browser_file_link`** get files out of the browser. A file the browser downloads, or one fetched by address with the browser's sign-ins, is saved on the server; `browser_file_link` turns it into a download link that works on any device for `GATEWAY_FILES_TTL_MINUTES` (default 60) and needs no login. Saved files are deleted after a day. `browser_save_url` only fetches public internet addresses.
 - **`vault_status`** says whether the vault is unlocked and when it last synced.
-- **Secret scrubbing.** A page snapshot shows form field contents, including a password that was just filled. Every secret the vault hands to the browser is replaced with a placeholder in all later tool results.
-- **Hidden tools.** `browser_run_code_unsafe` and `browser_evaluate` are not offered to clients, because they can read form values back out of a page. Change this with `GATEWAY_HIDDEN_TOOLS`.
+- **Secret scrubbing.** A page snapshot shows form field contents, including a password that was just filled. Every secret the vault hands to the browser is replaced with a placeholder in all later text results, also where it appears URL-, form-, JSON- or HTML-encoded. Filled passwords, codes, card numbers and security codes are shown as dots in the page, so screenshots do not reveal them. Tools that could write page text to a file, around this filter, are refused when asked to.
+- **Hidden tools.** `browser_run_code_unsafe` and `browser_evaluate` are not offered to clients, because they can read form values back out of a page. For the same reason only `http` and `https` addresses can be opened, not `javascript:` ones. Change this with `GATEWAY_HIDDEN_TOOLS`.
 - **Owner-only pages.** Clients cannot open, switch to or operate `chrome-extension://` and `chrome://` pages. The password manager's extension shows its passkey and unlock prompts there, so those approvals stay with the owner, who answers them in the live view.
 
 ### Owner approval
@@ -51,7 +51,7 @@ Rules the login fill tool enforces:
 
 - A login is only filled on the site it is saved for, using Bitwarden's own URL matching, and the page address is checked again right before typing.
 - Only `https` pages.
-- Only the page itself and frames of the same site, never an embedded third party.
+- Only the page itself and frames of the same site, never an embedded third party. A form in a frame from another host is only filled if the login matches that host too.
 - Only the values the visible fields need: a username-only page gets no password.
 
 ## Security model
@@ -104,7 +104,7 @@ python3 deploy/install-route.py /etc/nginx/sites-available/<site> <public host n
 cat /root/browser-mcp-access.txt
 ```
 
-`install-route.py` backs up the site file, restores it if `nginx -t` fails, writes the connector URL, the header token and the live-view links to `/root/browser-mcp-access.txt` (root-only), and sets `GATEWAY_FILES_BASE_URL` in `.env` for download links (apply with `docker compose up -d gateway`). Run it again to apply configuration changes with the same secrets, or with `--rotate` to replace every secret. Without `--allow` the source-address gate is left open.
+`install-route.py` backs up the site file, restores it if `nginx -t` fails, writes the connector URL, the header token and the live-view links to `/root/browser-mcp-access.txt` (root-only), and sets `GATEWAY_FILES_BASE_URL` in `.env` for download links (apply with `docker compose up -d gateway`). Run it again to apply configuration changes with the same secrets, or with `--rotate` to replace the secret paths and the header token. Without `--allow` the source-address gate is left open.
 
 `deploy/nginx-browser.conf.example` shows the resulting nginx configuration.
 
@@ -143,7 +143,7 @@ Typical uses:
 scripts/e2e-test.sh
 ```
 
-Starts a throwaway copy of the stack with a stand-in vault and local test pages, runs 63 checks against a real browser (files and download links, logins, multi-step sign-in, choosing between logins, cards with approval and denial, card forms in frames, notes, refusals, scrubbing, hidden tools, owner-only pages, the token) and removes the copy again. The real deployment is not touched.
+Starts a throwaway copy of the stack with a stand-in vault and local test pages, runs 73 checks against a real browser (files and download links, logins, multi-step sign-in, choosing between logins, cards with approval and denial, card forms in frames, notes, refusals, scrubbing, hidden tools, owner-only pages, the token) and removes the copy again. The real deployment is not touched.
 
 `scripts/smoke-test.py` loads one page through any MCP endpoint and takes a screenshot.
 

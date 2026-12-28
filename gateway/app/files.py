@@ -161,8 +161,11 @@ async def save_url(url: str, filename: str | None = None) -> str:
             headers = {"User-Agent": ident.get("ua") or "Mozilla/5.0"}
             if ident.get("cookie"):
                 headers["Cookie"] = ident["cookie"]
-            if (ident.get("referer") or "").startswith("http"):
-                headers["Referer"] = ident["referer"]
+            referer = urlparse(ident.get("referer") or "")
+            if referer.scheme in ("http", "https"):
+                # like a browser: other sites only learn which site the request came from
+                same_host = referer.hostname == urlparse(target).hostname
+                headers["Referer"] = ident["referer"] if same_host else f"{referer.scheme}://{referer.netloc}/"
             async with http.stream("GET", target, headers=headers) as response:
                 if response.is_redirect and response.headers.get("location"):
                     target = urljoin(target, response.headers["location"])

@@ -41,6 +41,8 @@ _CARD_HELPERS = r"""
       'input[id*="securitycode" i]', 'input[name*="security-code" i]', 'input[id*="security-code" i]',
       'input[name*="csc" i]', 'input[id*="csc" i]'],
   };
+  // Shown as dots, like a password field, so that a screenshot does not reveal the value.
+  const mask = (el) => el.evaluate(n => n.style.setProperty('-webkit-text-security', 'disc', 'important'));
   const SKIP = ['hidden', 'search', 'checkbox', 'radio', 'submit', 'button', 'file', 'image', 'reset'];
   const usable = async (frame, selectors) => {
     for (const selector of selectors) {
@@ -94,6 +96,7 @@ _CARD_FILL = "async (page) => {" + _CARD_HELPERS + r"""
     await el.fill(text);
     return true;
   };
+  if (f.number && data.number) await mask(f.number);
   if (f.number && data.number && await put(f.number, data.number)) filled.push('card number');
   if (f.name && data.name && await put(f.name, data.name)) filled.push('name on card');
   if (f.month && data.mm && await put(f.month, data.mm, [data.mm, String(Number(data.mm))])) filled.push('expiry month');
@@ -103,6 +106,7 @@ _CARD_FILL = "async (page) => {" + _CARD_HELPERS + r"""
     const long = /yyyy/i.test(hint) || /7$/.test(hint);
     if (await put(f.expiry, data.mm + '/' + (long ? data.yyyy : data.yy))) filled.push('expiry date');
   }
+  if (f.code && data.code) await mask(f.code);
   if (f.code && data.code && await put(f.code, data.code)) filled.push('security code');
   return { filled };
 }"""

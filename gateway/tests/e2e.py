@@ -101,12 +101,24 @@ def main():
     check("the snapshot hides the password", PASSWORD not in snap and "<hidden by vault>" in snap, snap[:300])
     check("the search box was left alone", snap.count("owner@example.com") == 1)
 
+    text, err = tool("browser_snapshot", {"filename": "page.md"})
+    check("a snapshot cannot be written to a file, around the scrubbing", err and "filename" in text, text[:120])
+    for address in ("javascript:document.title='ran'", "java\nscript:document.title='ran'",
+                    "javascript:1/(document.title='ran')", "data:text/html,<title>ran</title>", "about:version"):
+        text, err = tool("browser_navigate", {"url": address})
+        check(f"cannot open {address!r}", err and "http" in text, text[:120])
+    tabs, _ = tool("browser_tabs", {"action": "list"})
+    check("none of them ran in the page", "ran]" not in tabs and "Sign in" in tabs, tabs[:200])
+
     # submit, then the code page
     text, err = tool("vault_fill_login", {"submit": True})
     check("submit=true submits the form", not err and "submitted" in text, text[:160])
     tabs, _ = tool("browser_tabs", {"action": "list"})
     check("the browser moved to the code page", "code.html" in tabs, tabs[:200])
     check("no result leaks the password after submit", PASSWORD not in tabs and PASSWORD not in text)
+    text, _ = tool("browser_network_requests", {"static": True})
+    check("the submitted password is hidden in its encoded form too",
+          "code.html" in text and "Pa55word" not in text, text[-300:])
     text, err = tool("vault_fill_login")
     check("fills the verification code", not err and "Filled code" in text, text[:160])
     snap, _ = tool("browser_snapshot")

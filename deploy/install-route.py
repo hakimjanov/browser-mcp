@@ -6,17 +6,19 @@ Run as root on the server:
     python3 deploy/install-route.py /etc/nginx/sites-available/my-mcp.example.com my-mcp.example.com \\
         --allow 203.0.113.0/24 --allow 198.51.100.0/24
 
-It inserts two locations in front of the site's catch-all `location /`:
+It inserts three locations in front of the site's catch-all `location /`:
 
   /<mcp secret>/    -> 127.0.0.1:<MCP_PORT>   the MCP endpoint, behind three gates
                                                 (secret path, source address, header token)
+  /<files secret>/  -> 127.0.0.1:<MCP_PORT>   download links, each with its own expiring token
   /<view secret>/   -> 127.0.0.1:<VIEW_PORT>  the live view (KasmVNC web client)
 
 and writes everything needed to connect to ACCESS_FILE (root-only). Nothing secret
 is printed. The site file is backed up first and restored if `nginx -t` fails.
 
 Running it again rewrites the routes with the same secrets and source ranges,
-which is how configuration changes are applied. --rotate replaces every secret.
+which is how configuration changes are applied. --rotate replaces the paths and the
+header token.
 
 After its own checks nginx adds the gateway's bearer token (GATEWAY_TOKEN from
 the project's .env) to the request, so the gateway cannot be used by anything

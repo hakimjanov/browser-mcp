@@ -19,14 +19,14 @@ class Config:
     # revealing" promise.
     HIDDEN_TOOLS = _csv("GATEWAY_HIDDEN_TOOLS") or {"browser_run_code_unsafe", "browser_evaluate"}
 
+    # Address of this gateway as the browser container sees it. Approval pages
+    # are served from here and are owner-only.
+    INTERNAL_HOST = os.getenv("GATEWAY_INTERNAL_HOST", "gateway:8930")
+    INTERNAL_URL = f"http://{INTERNAL_HOST}"
     # Pages the client may not open or operate. The password manager's extension
     # shows its approval prompts (passkeys, unlock) on chrome-extension:// pages;
     # keeping clients out of them leaves every such approval to the owner, who
     # answers it in the live view.
-    # Address of this gateway as the browser container sees it. Approval pages
-    # are served from here and are owner-only as well.
-    INTERNAL_HOST = os.getenv("GATEWAY_INTERNAL_HOST", "gateway:8930")
-    INTERNAL_URL = f"http://{INTERNAL_HOST}"
     OWNER_ONLY_PREFIXES = (tuple(_csv("GATEWAY_OWNER_ONLY_PREFIXES")) or (
         "chrome-extension://", "chrome://", "devtools://", "file://", "view-source:")
     ) + (f"{INTERNAL_URL}/approval/",)

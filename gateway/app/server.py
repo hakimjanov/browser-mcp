@@ -15,11 +15,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 from fastmcp.server.proxy import FastMCPProxy
-
-try:
-    from fastmcp.server.auth import StaticTokenVerifier
-except ImportError:  # older layout
-    from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
+from fastmcp.server.auth import StaticTokenVerifier
 
 from .approval import approval_page, approvals
 from .cards import fill_card, find_notes, read_note
@@ -97,8 +93,31 @@ OWNER_ONLY_MESSAGE = ("That page belongs to the browser or its password manager 
                       "the owner. If an approval is waiting there, ask the user to answer it in their live view.")
 
 
+WEB_ONLY_MESSAGE = "Only http and https addresses can be opened."
+
+# These tools can write their text to a file, which would skip the scrubbing.
+TEXT_TO_FILE_TOOLS = {"browser_snapshot", "browser_find", "browser_console_messages",
+                      "browser_network_requests", "browser_network_request"}
+
+
+def _normal(url: str) -> str:
+    """The address as the browser reads it: it ignores spaces and control characters."""
+    return re.sub(r"[\x00-\x20]", "", url or "").lower()
+
+
 def owner_only(url: str) -> bool:
-    return (url or "").strip().lower().startswith(Config.OWNER_ONLY_PREFIXES)
+    return _normal(url).startswith(Config.OWNER_ONLY_PREFIXES)
+
+
+def web_address(url: str) -> bool:
+    """False for javascript:, data:, about: and the like. A javascript: address
+    runs code in the open page, which is what the hidden tools are hidden for."""
+    url = _normal(url)
+    scheme = re.match(r"([a-z][a-z0-9+.-]*):", url)
+    if not scheme or url == "about:blank":
+        return True  # no scheme: the browser tool adds https://
+    host_and_port = re.match(r"(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+):\d+(/|$)", url)
+    return scheme.group(1) in ("http", "https") or bool(host_and_port)
 
 
 class GatewayMiddleware(Middleware):
@@ -121,16 +140,18 @@ class GatewayMiddleware(Middleware):
         """Refuse calls that would open or operate an owner-only page."""
         if not name.startswith("browser_"):
             return
-        if name == "browser_navigate" and owner_only(args.get("url", "")):
-            raise ToolError(OWNER_ONLY_MESSAGE)
+        if name in TEXT_TO_FILE_TOOLS and args.get("filename"):
+            raise ToolError("This tool cannot write to a file on this server. Call it again without `filename`.")
+        if name == "browser_navigate" or (name == "browser_tabs" and args.get("action") == "new"):
+            if owner_only(args.get("url", "")):
+                raise ToolError(OWNER_ONLY_MESSAGE)
+            if not web_address(args.get("url", "")):
+                raise ToolError(WEB_ONLY_MESSAGE)
         if approvals.pending():
             raise ToolError("An approval request is waiting for the owner in the browser. Ask the user to open "
                             "their live view and answer it; the browser tools are paused until then.")
         if name == "browser_tabs":
-            action = args.get("action")
-            if action == "new" and owner_only(args.get("url", "")):
-                raise ToolError(OWNER_ONLY_MESSAGE)
-            if action == "select" and owner_only(await self._tab_url(args.get("index", 0))):
+            if args.get("action") == "select" and owner_only(await self._tab_url(args.get("index", 0))):
                 raise ToolError(OWNER_ONLY_MESSAGE)
             return  # listing, closing and switching to ordinary tabs stay possible
         if owner_only(self.current_url):
@@ -148,7 +169,20 @@ class GatewayMiddleware(Middleware):
         tools = await call_next(context)
         return [t for t in tools if t.name not in Config.HIDDEN_TOOLS]
 
+    @staticmethod
+    def _scrub(text: str) -> str:
+        # approval pages are the owner's; their addresses carry the request id
+        text = re.sub(re.escape(Config.INTERNAL_URL) + r"/approval/[^\s)\]]*", "owner-approval-page", text)
+        return redactor.text(text)
+
     async def on_call_tool(self, context: MiddlewareContext, call_next):
+        try:
+            return await self._call(context, call_next)
+        except ToolError as e:
+            # an error can quote the page too, e.g. the element a click did not reach
+            raise ToolError(self._scrub(str(e))) from None
+
+    async def _call(self, context: MiddlewareContext, call_next):
         if context.message.name in Config.HIDDEN_TOOLS:
             raise ToolError(f"The tool {context.message.name} is not available on this server.")
         await self._guard(context.message.name, context.message.arguments or {})
@@ -171,9 +205,7 @@ class GatewayMiddleware(Middleware):
             self._remember_page(result)
         for block in getattr(result, "content", None) or []:
             if getattr(block, "text", None):
-                # approval pages are the owner's; their addresses carry the request id
-                text = re.sub(re.escape(Config.INTERNAL_URL) + r"/approval/[^\s)\]]*", "owner-approval-page", block.text)
-                block.text = redactor.text(text)
+                block.text = self._scrub(block.text)
         if getattr(result, "structured_content", None):
             result.structured_content = redactor.structure(result.structured_content)
         return result

@@ -2,17 +2,28 @@
 
 A page snapshot shows the text of form fields, including a password that was
 just filled in. Every secret the vault hands to the browser is remembered here
-for a while and replaced with a placeholder in all later tool results.
+for a while and replaced with a placeholder in all later text results, also in
+the encodings a web page normally sends it in (URL, form, JSON, HTML).
 
 This protects against accidental exposure. It is not a hard boundary: a value
-that has been transformed (encoded, split, reversed) will not be recognised.
+that has been transformed in another way (split, reversed) is not recognised.
+Images cannot be scrubbed; the fill tools mask the fields themselves instead.
 """
+import html
 import json
 import re
 import time
+from urllib.parse import quote, quote_plus
 
 PLACEHOLDER = "<hidden by vault>"
 MIN_LENGTH = 4  # shorter strings would blank out ordinary text
+
+
+def _forms(secret: str) -> set:
+    """The secret as it is, and as it appears in addresses, form posts, JSON and HTML."""
+    form_post = quote_plus(secret, safe="*").replace("~", "%7E")
+    return {secret, quote(secret, safe=""), quote(secret, safe="!'()*"), quote_plus(secret), form_post,
+            json.dumps(secret, ensure_ascii=False)[1:-1], html.escape(secret), html.escape(secret, quote=False)}
 
 
 class Redactor:
@@ -34,7 +45,7 @@ class Redactor:
         now = time.time()
         self._secrets = {v: exp for v, exp in self._secrets.items() if exp > now}
         # longest first, so a secret that contains another is replaced whole
-        return sorted(self._secrets, key=len, reverse=True)
+        return sorted({form for secret in self._secrets for form in _forms(secret)}, key=len, reverse=True)
 
     def text(self, text: str) -> str:
         for secret in self._active():
@@ -53,9 +64,7 @@ class Redactor:
             return data
         dumped = json.dumps(data, ensure_ascii=False)
         for secret in self._active():
-            # inside JSON a secret may appear with quotes and backslashes escaped
-            for form in {secret, json.dumps(secret, ensure_ascii=False)[1:-1]}:
-                dumped = dumped.replace(form, PLACEHOLDER)
+            dumped = dumped.replace(json.dumps(secret, ensure_ascii=False)[1:-1], PLACEHOLDER)
         return json.loads(dumped)
 
 

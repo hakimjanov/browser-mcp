@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stand-in for the Bitwarden CLI, used by the end-to-end test.
 
-It answers the handful of commands the gateway uses from a fixed two-item
+It answers the handful of commands the gateway uses from a small fixed
 vault, so the whole sign-in path can be tested without a real account.
 """
 import json

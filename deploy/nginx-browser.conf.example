@@ -1,7 +1,8 @@
 # What deploy/install-route.py adds to an nginx site. Shown for reference; the
-# script generates the three secrets and inserts this for you.
+# script generates the secrets and inserts this for you.
 #
 #   <MCP_SECRET>   openssl rand -hex 16   path of the MCP endpoint
+#   <FILES_SECRET> openssl rand -hex 16   path of the download links
 #   <VIEW_SECRET>  openssl rand -hex 16   path of the live view
 #   <TOKEN>        openssl rand -hex 32   value the connector sends in X-API-Key
 #   <GATEWAY_TOKEN>  GATEWAY_TOKEN from the project's .env
@@ -54,6 +55,19 @@ server {
         proxy_cache off;
         proxy_read_timeout 86400s;
         proxy_send_timeout 86400s;
+    }
+
+    # Download links for files the browser saved. No header check: each link
+    # carries its own long random token and expires by itself.
+    location /<FILES_SECRET>/ {
+        limit_except GET HEAD { deny all; }
+        proxy_pass http://127.0.0.1:8931/files/;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization "";
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
     }
 
     # Live view (KasmVNC web client). The secret path is the lock.

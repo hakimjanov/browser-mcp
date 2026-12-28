@@ -50,31 +50,36 @@ _PAGE_HELPERS = r"""
     }
     return null;
   };
-  const findFields = async () => {
+  // Shown as dots, like a password field, so that a screenshot does not reveal the value.
+  const mask = (el) => el.evaluate(n => n.style.setProperty('-webkit-text-security', 'disc', 'important'));
+  // With a host given, only frames of that host are searched.
+  const findFields = async (host) => {
     for (const frame of page.frames()) {
       if (!allowedFrame(frame)) continue;
+      const frameHost = new URL(frame.url()).hostname;
+      if (host && frameHost !== host) continue;
       const password = await firstUsable(frame, ['input[type="password"]'], []);
       const code = password ? null : await firstUsable(frame, CODE, NOT_TEXT);
       const username = code ? null : await firstUsable(frame, USER, NOT_TEXT);
-      if (password || code || username) return { password, code, username };
+      if (password || code || username) return { password, code, username, frameHost, frameUrl: frame.url() };
     }
-    return { password: null, code: null, username: null };
+    return { password: null, code: null, username: null, frameUrl: null };
   };
 """
 
 _PROBE = "async (page) => {" + _PAGE_HELPERS + r"""
   const f = await findFields();
-  return { url: page.url(), password: !!f.password, code: !!f.code, username: !!f.username };
+  return { url: page.url(), password: !!f.password, code: !!f.code, username: !!f.username, frame: f.frameUrl };
 }"""
 
 _FILL = "async (page) => {" + _PAGE_HELPERS + r"""
   const data = __DATA__;
   if (top.hostname !== data.host) return { error: 'page-changed', url: page.url() };
-  const f = await findFields();
+  const f = await findFields(data.frameHost);
   const filled = [];
   if (f.username && data.username) { await f.username.fill(data.username); filled.push('username'); }
-  if (f.password && data.password) { await f.password.fill(data.password); filled.push('password'); }
-  if (f.code && data.code) { await f.code.fill(data.code); filled.push('code'); }
+  if (f.password && data.password) { await mask(f.password); await f.password.fill(data.password); filled.push('password'); }
+  if (f.code && data.code) { await mask(f.code); await f.code.fill(data.code); filled.push('code'); }
   let submitted = false;
   if (data.submit && filled.length) {
     await (f.password || f.code || f.username).press('Enter');
@@ -148,13 +153,21 @@ async def fill_login(item: str | None = None, submit: bool = False) -> str:
     matches = await vault.logins_for_url(probe["url"])
     if not matches:
         raise FillError(f"The vault has no saved login for {host}.")
+    # The form can sit in a frame from a neighbouring host (accounts.example.com on
+    # www.example.com). The login has to match that address as well, by the same rules.
+    frame_host = urlparse(probe["frame"]).hostname or ""
+    if frame_host != host:
+        allowed = {i.get("id") for i in await vault.logins_for_url(probe["frame"])}
+        matches = [i for i in matches if i.get("id") in allowed]
+        if not matches:
+            raise FillError(f"The sign-in form belongs to {frame_host}, and no login saved for {host} is saved for it.")
     chosen = _pick(matches, item)
     if chosen is None:
         options = "\n".join(f"- {_label(i)}" for i in matches)
         raise FillError(f"Several saved logins match {host}. Call again with `item` set to one of:\n{options}")
 
     login = chosen["login"]
-    data = {"host": host, "submit": bool(submit)}
+    data = {"host": host, "frameHost": frame_host, "submit": bool(submit)}
     if probe["username"]:
         data["username"] = login.get("username") or ""
     if probe["password"]:
