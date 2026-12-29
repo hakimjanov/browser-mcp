@@ -177,3 +177,7 @@ python3 scripts/make-seccomp.py default.json docker/seccomp-chrome.json
 - **Extension lock:** by default the Bitwarden extension locks when the browser restarts, which also happens after the idle shutdown. Unlock it in the live view, or change its vault timeout in the extension's settings.
 - **Client ranges change.** If your MCP client's provider publishes new outbound ranges, run `deploy/install-route.py` again with the new `--allow` list.
 - **Pinned library:** the gateway uses `fastmcp` 2.14, pinned in `gateway/uv.lock`.
+
+## License
+
+[MIT](LICENSE)
